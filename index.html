@@ -372,9 +372,10 @@ const FB={vi:{ok:['Rất tốt','Giỏi quá','Đúng rồi','Hay lắm'],near:[
 const FBE={ok:'🌟',near:'👍',retry:'🔁',unclear:'👂',end:'💛',pick:'🌟'};
 function fb(kind){const lang=S.settings.fbLang==='en'||!Voice.hasVi()?'en':'vi';const n=S.settings.name;const a=FB[lang][kind];const t=a[rnd(a.length)]+(n?', '+n:'')+'!';
  toast(`<span style="font-size:64px">${FBE[kind]}</span>`,1300);return Voice.say(t,{lang,rate:lang==='vi'?1:S.settings.rate,voice:'glassy'})}
-// âm đầu gần đúng cho trẻ bắt chước (đọc chậm, có khoảng nghỉ)
-const SOUND={A:'ah',B:'buh',C:'kuh',D:'duh',E:'eh',F:'fff',G:'guh',H:'huh',I:'ih',J:'juh',K:'kuh',L:'lll',M:'mmm',N:'nnn',O:'ah',P:'puh',Q:'kwuh',R:'rrr',S:'sss',T:'tuh',U:'uh',V:'vvv',W:'wuh',X:'ks',Y:'yuh',Z:'zzz'};
-const phonSeq=(L,word)=>[{t:word},1100,{t:SOUND[L]||L,o:{rate:.6}},800,{t:SOUND[L]||L,o:{rate:.6}},1000,{t:word,o:{rate:.55}}];
+// Phonics: chỉ đọc TỪ THẬT (giọng máy đọc từ chuẩn), không ghép âm giả như "kuh/duh" vì máy đọc sai.
+// Âm đầu chuẩn (IPA) chỉ hiển thị cho phụ huynh; âm mẫu chuẩn nghe ở audio sách (Lesson 4 – Listen and chant).
+const ONSET={apple:'æ',bag:'b',cake:'k',duck:'d',egg:'e',fish:'f',goat:'ɡ',hippo:'h',igloo:'ɪ',jam:'dʒ',king:'k',lizard:'l',monkey:'m',nuts:'n',ostrich:'ɑ',pink:'p',quilt:'kw',rain:'r',sun:'s',ten:'t',umbrella:'ʌ',van:'v',water:'w',box:'ks',['yo-yo']:'j',zebra:'z',bear:'b',pear:'p',down:'d',town:'t'};
+const phonSeq=(L,word)=>[{t:word},1200,{t:word,o:{rate:.6}},1200,{t:word}];
 const PRAISE=['Great job!','Super!','Well done!','You did it!','Wonderful!','Good listening!'];
 function toast(t,ms=1100){const el=$('#toast');el.innerHTML=t;el.classList.add('show');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('show'),ms)}
 function confetti(){const c=$('#confetti');const cols=['#FF6F61','#FFC93C','#21B6A8','#4C9AFF','#B57CFF'];c.innerHTML=Array.from({length:40},()=>`<i style="left:${rnd(100)}%;background:${cols[rnd(5)]};animation-delay:${Math.random()*.5}s"></i>`).join('');setTimeout(()=>c.innerHTML='',2200)}
@@ -546,7 +547,14 @@ function limitView(){
 }
 
 // ===== THÀNH PHẦN CHỌN ĐÁP ÁN (dùng chung) =====
-const art=w=>w.kind==='extra'&&/^c:|^n:/.test(w.pic)?'':/^(pants|shoes|socks|shorts|nuts)$/.test(w.en)?'':/^[aeiou]/.test(w.en)?'an ':'a ';
+// Ngữ pháp mẫu câu: chỉ dùng "It's a… / Is it a… / Find the…" cho danh từ đếm được
+const NONNOUN=new Set(['hello','goodbye','sing','sit down','stand up','thank you','big','small','happy','sad','hot','cold','hungry','thirsty','climb','draw','jump','kick','paint','play','run','swim']);
+const MASS=new Set(['bread','chicken','fruit','juice','milk','rice','water']),PLURAL=new Set(['pants','shoes','socks','shorts','nuts']),FAMILY=new Set(['mom','dad','sister','brother','grandma','grandpa','baby']);
+const isNoun=w=>!!w&&!NONNOUN.has(w.en)&&!/^c:|^n:/.test(w.pic||'')&&(w.kind==='main'||!w.kind);
+const art=w=>w.kind==='extra'&&/^c:|^n:/.test(w.pic)?'':PLURAL.has(w.en)||MASS.has(w.en)?'':FAMILY.has(w.en)?'my ':/^[aeiou]/.test(w.en)?'an ':'a ';
+const askQ=w=>!isNoun(w)?'Say it!':FAMILY.has(w.en)?'Who is this?':PLURAL.has(w.en)?'What are they?':'What\u2019s this?';
+const findQ=w=>FAMILY.has(w.en)?`Where is ${w.en}?`:`Find the ${w.en}!`;
+const itIs=w=>PLURAL.has(w.en)?`They\u2019re ${w.en}`:FAMILY.has(w.en)?`This is my ${w.en}`:`It\u2019s ${art(w)}${w.en}`;
 function choose(el,o){return new Promise(res=>{
  el.dataset.ans=o.answer;
  const vi=o.vi&&S.settings.showVi?`<div class="muted" style="font:700 15px Nunito,system-ui,sans-serif">${esc(o.vi)}</div>`:'';
@@ -574,13 +582,13 @@ function distract(w,pool,n){
  return pref.slice(0,1).concat(shuffle(sk),shuffle(rest)).slice(0,n);
 }
 const rListen=(w,pool,o={})=>el=>choose(el,{say:w.en,label:'Listen and choose!',vi:'Nghe và chọn hình đúng',opts:shuffle([w,...distract(w,pool,o.n||2)]).map(x=>({k:x.id,pic:x.pic})),answer:w.id,wid:w.id,game:o.game||'listen',once:o.once});
-const rSound=(w,pool)=>el=>choose(el,{say:w.snd,label:'What makes this sound?',vi:'Nghe tiếng kêu, đoán xem là gì?',opts:shuffle([w,...distract(w,pool.filter(x=>x.kind==='main'),2)]).map(x=>({k:x.id,pic:x.pic})),answer:w.id,wid:w.id,game:'sound',after:`Yes! ${art(w)}${w.en}!`});
-const rFind=(w,pool,o={})=>el=>choose(el,{say:`Find the ${w.en}!`,label:`Find the <b>${esc(w.en)}</b>!`,vi:'Tìm đồ vật theo yêu cầu',small:true,cols:3,top:'',opts:shuffle([w,...distract(w,pool,5)]).map(x=>({k:x.id,pic:x.pic})),answer:w.id,wid:w.id,game:'find',once:o.once});
+const rSound=(w,pool)=>el=>choose(el,{say:w.snd,label:'What makes this sound?',vi:'Nghe tiếng kêu, đoán xem là gì?',opts:shuffle([w,...distract(w,pool.filter(x=>x.kind==='main'),2)]).map(x=>({k:x.id,pic:x.pic})),answer:w.id,wid:w.id,game:'sound',after:`Yes! ${itIs(w)}!`});
+const rFind=(w,pool,o={})=>!isNoun(w)?rListen(w,pool,{once:o.once,game:'find'}):el=>choose(el,{say:findQ(w),label:esc(findQ(w)),vi:'Tìm đồ vật theo yêu cầu',small:true,cols:3,top:'',opts:shuffle([w,...distract(w,pool,5)]).map(x=>({k:x.id,pic:x.pic})),answer:w.id,wid:w.id,game:'find',once:o.once});
 const sentObj=(u,i)=>({id:'S:'+u.id+':'+i,en:u.sents[i][0],vi:u.sents[i][1],pic:u.sents[i][2]});
 const rSent=(u,i,o={})=>el=>{const s=sentObj(u,i);const others=u.sents.map((_,j)=>j).filter(j=>j!==i&&!u.sents[j][4]&&u.sents[j][2]!==s.pic);return choose(el,{say:s.en,label:'Listen to the sentence!',vi:'Nghe câu và chọn hình đúng',opts:shuffle([s,...sample(others,2).map(j=>sentObj(u,j))]).map(x=>({k:x.id,pic:x.pic})),answer:s.id,wid:s.id,game:o.game||'sent',once:o.once})};
-function rYN(w,pool,o={}){return el=>{const yes=Math.random()<.5;const q=yes?w:(distract(w,pool,1)[0]||w);const isYes=q.id===w.id;
- const verb=/^(pants|shoes|socks|shorts)$/.test(q.en)?['Are they','Yes, they are.','No, they aren\u2019t.']:['Is it','Yes, it is.','No, it isn\u2019t.'];
- return choose(el,{say:`${verb[0]} ${art(q)}${q.en}?`,label:`${verb[0]} ${esc(art(q)+q.en)}?`,vi:'Nhìn hình, nghe câu hỏi rồi chọn Có / Không',top:`<div class="card" style="width:min(220px,50vw);cursor:default"><div class="pic">${pic(w.pic)}</div></div>`,cols:2,opts:[{k:'yes',pic:'👍',lbl:'Yes'},{k:'no',pic:'👎',lbl:'No'}],answer:isYes?'yes':'no',wid:w.id,game:'yn',after:isYes?verb[1]:verb[2]+` It\u2019s ${art(w)}${w.en}.`,once:o.once})}}
+function rYN(w,pool,o={}){if(!isNoun(w))return rListen(w,pool,{once:o.once});return el=>{const yes=Math.random()<.5;const q=yes?w:(distract(w,pool.filter(isNoun),1)[0]||w);const isYes=q.id===w.id;
+ const v=PLURAL.has(q.en)?['Are they '+q.en+'?','Yes, they are.','No, they aren\u2019t.']:FAMILY.has(q.en)?['Is this my '+q.en+'?','Yes, it is.','No, it isn\u2019t.']:['Is it '+art(q)+q.en+'?','Yes, it is.','No, it isn\u2019t.'];
+ return choose(el,{say:v[0],label:esc(v[0]),vi:'Nhìn hình, nghe câu hỏi rồi chọn Có / Không',top:`<div class="card" style="width:min(220px,50vw);cursor:default"><div class="pic">${pic(w.pic)}</div></div>`,cols:2,opts:[{k:'yes',pic:'👍',lbl:'Yes'},{k:'no',pic:'👎',lbl:'No'}],answer:isYes?'yes':'no',wid:w.id,game:'yn',after:isYes?v[1]:v[2]+' '+itIs(w)+'.',once:o.once})}}
 function rCount(e,name,n,nums,o={}){return el=>{const opts=shuffle([n,...sample([...Array(12).keys()].map(x=>x+1).filter(x=>x!==n),2)]);const numW=nums.find(x=>x.pic==='n:'+n);
  return choose(el,{say:`How many ${name}?`,label:`How many ${esc(name)}?`,vi:'Đếm xem có bao nhiêu?',top:`<div class="card" style="width:min(300px,70vw);aspect-ratio:auto;padding:14px;cursor:default"><div class="pic" style="font-size:150px">${pic('x:'+e+':'+n)}</div></div>`,opts:opts.map(k=>({k:'n'+k,pic:'n:'+k})),answer:'n'+n,wid:numW?numW.id:'S:count:'+n,game:'count',after:`${n}!`,once:o.once})}}
 function rPhon(p,phons,u,o={}){return el=>{const letters=[...new Set(phons.map(x=>x[0]).concat(sample('ABCDEFGHIJKLMNOPRSTW'.split('').filter(l=>!phons.some(x=>x[0]===l)),3)))];const opts=shuffle([p[0],...sample(letters.filter(l=>l!==p[0]),2)]);
@@ -605,7 +613,7 @@ function rMemory(ws){return el=>new Promise(res=>{
    if(c1.w.id===c2.w.id){Sfx.ok();b1.classList.add('right');b2.classList.add('right');record(c1.w.id,'memory',true,{first:!miss[c1.w.id]});if(++done===ws.length){await sleep(700);lock=false;return res({ok:Object.keys(miss).length<2})}}
    else{Sfx.no();[c1,c2].forEach(c=>miss[c.w.id]=1);b1.classList.add('flip');b2.classList.add('flip')}lock=false}});
 })}
-function rDrag(w,pool){return el=>new Promise(res=>{
+function rDrag(w,pool){if(!isNoun(w)||FAMILY.has(w.en))return rListen(w,pool);return el=>new Promise(res=>{
  const items=shuffle([w,...distract(w,pool,2)]);let tries=0,t0=performance.now();el.dataset.ans=w.id;
  el.innerHTML=`<div class="act"><div class="prompt"><button class="speak">🔊</button><div>Put the <b>${esc(w.en)}</b> in the basket!<div class="muted" style="font:700 15px Nunito,system-ui,sans-serif">Kéo hình đúng thả vào giỏ</div></div></div><div class="row">${items.map(x=>`<div class="card drag" style="width:min(140px,28vw)" data-k="${esc(x.id)}"><div class="pic" style="font-size:clamp(46px,10vw,72px)">${pic(x.pic)}</div></div>`).join('')}</div><div class="basket" id="bk">🧺 Basket</div></div>`;
  const say=()=>Voice.say(`Put the ${w.en} in the basket!`);$('.speak',el).onclick=say;say();
@@ -653,34 +661,34 @@ function saidScore(id,text,w){const sc=Math.max(...String(text).split(' | ').map
 const saidOk=(id,t,w)=>saidScore(id,t,w)>=.6;
 function rWhats(w,pool,o={}){return el=>new Promise(res=>{
  const mode=Mic.mode;let tries=0,heard=false;el.dataset.ans=w.id;const opts=shuffle([w,distract(w,pool,1)[0]||w]);
- el.innerHTML=`<div class="act"><div class="prompt"><button class="speak">🔊</button><div>What’s this?<div class="muted" style="font:700 15px Nunito,system-ui,sans-serif">${mode==='none'?'Nghe 2 nút, chọn nút nói đúng tên hình':'Bé nhìn hình và nói to tên đồ vật'}</div></div></div><div class="flash" style="width:min(360px,100%)"><div class="pic">${pic(w.pic)}</div><div id="heard" style="font-size:44px;min-height:52px;line-height:1"></div></div>
+ el.innerHTML=`<div class="act"><div class="prompt"><button class="speak">🔊</button><div>${esc(askQ(w))}<div class="muted" style="font:700 15px Nunito,system-ui,sans-serif">${mode==='none'?'Nghe 2 nút, chọn nút nói đúng tên hình':'Bé nhìn hình và nói to tên đồ vật'}</div></div></div><div class="flash" style="width:min(360px,100%)"><div class="pic">${pic(w.pic)}</div><div id="heard" style="font-size:44px;min-height:52px;line-height:1"></div></div>
  ${mode==='sr'?`<div class="row"><button class="big" id="mic">🎤 Bé nói</button><button class="big white" id="model">💡 Nghe mẫu</button></div>`:mode==='rec'?`<div class="row" id="rrow"><button class="big" id="rec">🎙️ Bé nói</button><button class="big white" id="model">💡 Nghe mẫu</button></div><div class="row" id="judge" style="display:none"><button class="big teal" id="jy">✅ Bé nói đúng</button><button class="big white" id="jn">🔁 Chưa đúng</button></div>`:`<div class="row">${opts.map((x,i)=>`<button class="big ${i?'sun':'teal'}" data-k="${esc(x.id)}">🔊 ${i?'B':'A'}</button>`).join('')}</div><div class="row">${opts.map((x,i)=>`<button class="big white" data-c="${esc(x.id)}">Chọn ${i?'B':'A'}</button>`).join('')}</div>`}</div>`;
- const ask=()=>Voice.say('What’s this?');$('.speak',el).onclick=ask;ask();
- const win=async first=>{Sfx.ok();await fb('ok');await sleep(300);await Voice.say(`It’s ${art(w)}${w.en}!`);res({ok:first,wid:w.id})};
+ const ask=()=>Voice.say(askQ(w));$('.speak',el).onclick=ask;ask();
+ const win=async first=>{Sfx.ok();await fb('ok');await sleep(300);await Voice.say(isNoun(w)?itIs(w)+'!':w.en+'!');res({ok:first,wid:w.id})};
  if($('#model',el))$('#model',el).onclick=()=>{heard=true;Voice.seq([{t:w.en,o:{rate:.55}},900,{t:w.en,o:{rate:.55}}])};
  if(mode==='sr'){const mic=$('#mic',el),hd=$('#heard',el);
   mic.onclick=()=>{Voice.stop();mic.textContent='👂 Coco đang nghe…';hd.textContent='👂';const ok=Mic.listen(async(t,err)=>{mic.textContent='🎤 Bé nói';hd.textContent='';if(err){await fb('unclear');return}
    if(!t){await fb('unclear');return}
    tries++;const sc=saidScore(w.id,t,w);
    if(sc>=.6){hd.textContent='🌟';record(w.id,'say',true,{first:tries===1&&!heard,hint:heard});win(tries===1&&!heard)}
-   else{if(tries===1)record(w.id,'say',false);if(tries>=2||o.once){hd.textContent='💛';await fb('end');await sleep(300);await Voice.say(`It’s ${art(w)}${w.en}.`,{rate:.6});res({ok:false,wid:w.id})}
+   else{if(tries===1)record(w.id,'say',false);if(tries>=2||o.once){hd.textContent='💛';await fb('end');await sleep(300);await Voice.say(isNoun(w)?itIs(w)+'.':w.en+'.',{rate:.6});res({ok:false,wid:w.id})}
     else{hd.textContent=sc>=.35?'👍':'🔁';await fb(sc>=.35?'near':'retry');await sleep(300);await Voice.say(w.en,{rate:.55})}}},()=>{},{id:w.id,en:w.en});
    if(!ok)hd.textContent='🙈'}}
  else if(mode==='rec'){const rb=$('#rec',el),hd=$('#heard',el);
   rb.onclick=async()=>{const bl=await Mic.recordOnly(rb,{id:w.id,en:w.en});if(!bl)return;W(w.id).stry++;$('#judge',el).style.display='flex'};
   $('#jy',el).onclick=()=>{tries++;const s=W(w.id);s.spoke++;hd.textContent='🌟';record(w.id,'say',true,{first:tries===1&&!heard,hint:heard});win(tries===1&&!heard)};
-  $('#jn',el).onclick=async()=>{tries++;if(tries===1)record(w.id,'say',false);$('#judge',el).style.display='none';if(tries>=2||o.once){await fb('end');await sleep(300);await Voice.say(`It’s ${art(w)}${w.en}.`,{rate:.6});return res({ok:false,wid:w.id})}hd.textContent='🔁';await fb('retry');await sleep(300);await Voice.say(w.en,{rate:.55})}}
+  $('#jn',el).onclick=async()=>{tries++;if(tries===1)record(w.id,'say',false);$('#judge',el).style.display='none';if(tries>=2||o.once){await fb('end');await sleep(300);await Voice.say(isNoun(w)?itIs(w)+'.':w.en+'.',{rate:.6});return res({ok:false,wid:w.id})}hd.textContent='🔁';await fb('retry');await sleep(300);await Voice.say(w.en,{rate:.55})}}
  else{$$('[data-k]',el).forEach(b=>b.onclick=()=>Voice.say(opts.find(x=>x.id===b.dataset.k).en));
   $$('[data-c]',el).forEach(b=>b.onclick=async()=>{tries++;if(b.dataset.c===w.id){record(w.id,'whats',true,{first:tries===1});win(tries===1)}else{Sfx.no();if(tries===1)record(w.id,'whats',false,{chosen:b.dataset.c});await fb('retry');if(o.once)return res({ok:false,wid:w.id})}})}
 })}
-function rColor(items,colors){return el=>new Promise(res=>{
+function rColor(items,colors){items=items.filter(x=>isNoun(x)&&!FAMILY.has(x.en)&&!MASS.has(x.en));if(items.length<2)return rListen(colors[0],colors);return el=>new Promise(res=>{
  const target=items[rnd(items.length)],col=colors[rnd(colors.length)];let sel=null,tries=0;el.dataset.ans=target.id+'|'+col.id;
  el.innerHTML=`<div class="act"><div class="prompt"><button class="speak">🔊</button><div>Color the <b>${esc(target.en)}</b> ${esc(col.en)}!<div class="muted" style="font:700 15px Nunito,system-ui,sans-serif">Chọn màu, rồi chạm vào hình đúng để tô</div></div></div><div class="paints">${colors.map(c=>`<button class="paint" data-c="${esc(c.id)}" style="background:${esc(c.pic.slice(2))}" aria-label="${esc(c.en)}"></button>`).join('')}</div><div class="opts" style="grid-template-columns:repeat(3,minmax(0,1fr));max-width:560px">${items.map(x=>`<button class="card" data-k="${esc(x.id)}" style="filter:grayscale(1)"><div class="pic">${pic(x.pic)}</div></button>`).join('')}</div></div>`;
  const say=()=>Voice.say(`Color the ${target.en} ${col.en}!`);$('.speak',el).onclick=say;say();
  $$('.paint',el).forEach(b=>b.onclick=()=>{$$('.paint',el).forEach(x=>x.classList.remove('sel'));b.classList.add('sel');sel=colors.find(c=>c.id===b.dataset.c);Voice.say(sel.en)});
  $$('.card',el).forEach(b=>b.onclick=async()=>{if(!sel){toast('🎨 Chọn màu trước nhé!');return}tries++;b.style.filter='none';b.style.background=sel.pic.slice(2);
   const ok=b.dataset.k===target.id&&sel.id===col.id;
-  if(ok){Sfx.ok();record(col.id,'color',true,{first:tries===1});record(target.id,'color',true,{first:tries===1});await Voice.say(`Yes! A ${col.en} ${target.en}!`);res({ok:tries===1})}
+  if(ok){Sfx.ok();record(col.id,'color',true,{first:tries===1});record(target.id,'color',true,{first:tries===1});await Voice.say(PLURAL.has(target.en)?`Yes! ${col.en} ${target.en}!`:`Yes! ${/^[aeiou]/.test(col.en)?'An':'A'} ${col.en} ${target.en}!`);res({ok:tries===1})}
   else{Sfx.no();if(tries===1){record(col.id,'color',false,{chosen:sel.id});record(target.id,'color',b.dataset.k===target.id,{chosen:b.dataset.k})}setTimeout(()=>{b.style.background='';b.style.filter='grayscale(1)'},700);toast('🤗 Thử lại nhé!');say()}});
 })}
 // chấm phần nói: trả lời bằng giọng (không dùng chữ) — rất tốt / gần đúng / làm lại
@@ -704,8 +712,8 @@ function rSentFlash(s){return el=>new Promise(res=>{
  el.innerHTML=`<div class="act"><div class="flash"><div class="pic">${pic(s.pic)}</div><div class="w" style="font-size:34px;text-align:center">${esc(s.en)}</div>${S.settings.showVi?`<div class="vi">${esc(s.vi)}</div>`:''}</div><div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
  const play=()=>Voice.say(s.en);$('#again',el).onclick=play;play();$('#nx',el).onclick=()=>res({skip:true})})}
 function rPhonIntro(p){return el=>new Promise(res=>{
- el.innerHTML=`<div class="act"><div class="flash"><div style="font-size:120px;line-height:1">${pic('L:'+p[0])}</div><div style="font-size:90px">${pic(p[3])}</div><div class="w">${esc(p[1])}</div>${S.settings.showVi?`<div class="vi">${esc(p[2])}</div>`:''}</div><div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
- Voice._el=el;const play=()=>Voice.seq(phonSeq(p[0],p[1]));$('#again',el).onclick=play;play();$('#nx',el).onclick=()=>res({skip:true})})}
+ el.innerHTML=`<div class="act"><div class="flash"><div style="font-size:120px;line-height:1">${pic('L:'+p[0])}</div><div style="font-size:90px">${pic(p[3])}</div><div class="w">${esc(p[1])}</div>${S.settings.showVi?`<div class="vi">${esc(p[2])}</div>`:''}${ONSET[p[1]]?`<div class="ipa">Âm đầu /${esc(ONSET[p[1]])}/ · phụ huynh mở audio sách Lesson 4 (chant) để bé nghe âm chuẩn</div>`:''}</div><div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big white" id="slow">🐢 Đọc chậm</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
+ $('#slow',el).onclick=()=>Voice.seq([{t:p[1],o:{rate:.5}},1000,{t:p[1],o:{rate:.5}}]);Voice._el=el;const play=()=>Voice.seq(phonSeq(p[0],p[1]));$('#again',el).onclick=play;play();$('#nx',el).onclick=()=>res({skip:true})})}
 function rStory(u){return el=>new Promise(res=>{
  let vi=S.settings.showVi,playing=false;
  el.innerHTML=`<div class="act"><div class="stage"><div class="actor" id="ak" style="left:2%">${KIWI(150)}</div><div class="prop" id="prop">🎬</div><div class="actor" id="am" style="right:2%"><div style="font-size:120px;line-height:1">👧</div><b class="kid">Mia</b></div></div><div class="sub" id="sub">Bấm ▶ để xem truyện</div><div class="row"><button class="big teal" id="pl">▶ Xem truyện</button><button class="big white" id="vt">Nghĩa tiếng Việt: ${vi?'Bật':'Tắt'}</button><button class="big" id="nx" disabled>Trả lời câu hỏi ➜</button></div></div>`;
@@ -818,7 +826,7 @@ Return ONLY JSON: {"reply":"...","vi":"Vietnamese translation of reply","chips":
    try{const r=await smp(prompt,{cache:false,modelTier:'quick'});const j=JSON.parse((r.text||'').replace(/^[^{]*/,'').replace(/[^}]*$/,''));busy=false;$('#hd').textContent='';return kiwi(String(j.reply||'Great!'),String(j.vi||''),(j.chips||[]).map(String).slice(0,3))}
    catch(e){busy=false;$('#hd').textContent=e&&e.code==='not_granted'?'AI chưa được cho phép — chuyển sang chế độ kịch bản':'';smp=null}}
   if(si>=SCRIPT.length)si=0;const [q,vi,c]=SCRIPT[si++];
-  if(q.startsWith('What\u2019s this')){const w=sample(allWords().filter(x=>known.includes(x.en)&&x.kind==='main'),1)[0]||unitWords(BOOK[2])[0];add('ai','👉 '+w.pic);return kiwi('Great! What\u2019s this?','Tuyệt! Đây là gì?',shuffle([`It\u2019s ${art(w)}${w.en}.`,...distract(w,unitWords(unitById(w.unit)),2).map(x=>`It\u2019s ${art(x)}${x.en}.`)]))}
+  if(q.startsWith('What\u2019s this')){const w=sample(allWords().filter(x=>known.includes(x.en)&&x.kind==='main'&&isNoun(x)&&!FAMILY.has(x.en)),1)[0]||unitWords(BOOK[2])[0];add('ai','👉 '+w.pic);return kiwi('Great! What\u2019s this?','Tuyệt! Đây là gì?',shuffle([itIs(w)+'.',...distract(w,unitWords(unitById(w.unit)).filter(x=>isNoun(x)&&!FAMILY.has(x.en)),2).map(x=>itIs(x)+'.')]))}
   return kiwi((t?'Good! ':'')+q,vi,c)}
  async function kid(t){if(busy||!t)return;add('me',t);hist.push({role:'user',content:t});S.log.push({t:Date.now(),w:'S:talk',g:'talk',ok:1,f:1,h:0,ms:0,d:0});save();await reply(t)}
  $('#rep').onclick=()=>last&&Voice.say(last);
