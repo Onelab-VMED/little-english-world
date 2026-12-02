@@ -346,7 +346,7 @@ const Voice={tts:null,dict:null,fails:0,warned:false,unlocked:false,
     t1=setTimeout(()=>{if(!started){Voice.fails++;try{ss.cancel()}catch(e){}if(Voice.fails>=2&&!Voice.warned){Voice.warned=true;toast('🔇 Chưa phát được âm thanh: tắt chế độ im lặng và tăng âm lượng nhé',3200)}fin(false)}},2200);
     t2=setTimeout(()=>fin(false),2600+words*650/rate)}catch(e){fin(false)}})},
  hasVi(){if(this.tts)return true;try{return speechSynthesis.getVoices().some(v=>/^vi/i.test(v.lang))}catch(e){return false}},
- async seq(items){for(const it of items){if(typeof it==='number'){await sleep(it);continue}if(!document.body.contains(this._el||document.body))return;await this.say(it.t||it,it.o||{})}},
+ async seq(items){const el=this._el;for(const it of items){if(typeof it==='number'){await sleep(it);continue}if(el&&!document.body.contains(el))return;if(it.f){await it.f();continue}await this.say(it.t||it,it.o||{})}},
  stop(){try{this.tts&&this.tts.stop()}catch(e){}try{if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel()}catch(e){}}};
 addEventListener('pointerdown',()=>Voice.unlock(),{capture:true});
 // Ghi âm giọng bé (chỉ bản app điện thoại; trong Claude micro bị chặn)
@@ -372,10 +372,34 @@ const FB={vi:{ok:['Rất tốt','Giỏi quá','Đúng rồi','Hay lắm'],near:[
 const FBE={ok:'🌟',near:'👍',retry:'🔁',unclear:'👂',end:'💛',pick:'🌟'};
 function fb(kind){const lang=S.settings.fbLang==='en'||!Voice.hasVi()?'en':'vi';const n=S.settings.name;const a=FB[lang][kind];const t=a[rnd(a.length)]+(n?', '+n:'')+'!';
  toast(`<span style="font-size:64px">${FBE[kind]}</span>`,1300);return Voice.say(t,{lang,rate:lang==='vi'?1:S.settings.rate,voice:'glassy'})}
-// Phonics: chỉ đọc TỪ THẬT (giọng máy đọc từ chuẩn), không ghép âm giả như "kuh/duh" vì máy đọc sai.
-// Âm đầu chuẩn (IPA) chỉ hiển thị cho phụ huynh; âm mẫu chuẩn nghe ở audio sách (Lesson 4 – Listen and chant).
+// ===== PHONICS THEO IPA =====
+// Âm đầu chuẩn (IPA, Anh-Mỹ) của từng từ phonics trong sách. Giọng máy KHÔNG đọc âm lẻ (đọc sai);
+// âm lẻ phát từ bản thu của phụ huynh (theo audio sách), còn máy chỉ đọc từ hoàn chỉnh.
 const ONSET={apple:'æ',bag:'b',cake:'k',duck:'d',egg:'e',fish:'f',goat:'ɡ',hippo:'h',igloo:'ɪ',jam:'dʒ',king:'k',lizard:'l',monkey:'m',nuts:'n',ostrich:'ɑ',pink:'p',quilt:'kw',rain:'r',sun:'s',ten:'t',umbrella:'ʌ',van:'v',water:'w',box:'ks',['yo-yo']:'j',zebra:'z',bear:'b',pear:'p',down:'d',town:'t'};
-const phonSeq=(L,word)=>[{t:word},1200,{t:word,o:{rate:.6}},1200,{t:word}];
+const TIPS={'æ':'Mở miệng rộng, đọc âm giữa “a” và “e” (như “e” kéo bè ra), ngắn và gọn.',b:'Mím 2 môi rồi bật ra, rung cổ — giống “b” tiếng Việt.',k:'Cuống lưỡi chạm vòm sau, bật hơi nhẹ — giống “c/k” trong “ca”, không kèm “ơ”.',d:'Đầu lưỡi chạm lợi ngay sau răng trên rồi bật ra, rung cổ — nhẹ hơn “đ” tiếng Việt.',e:'Giống “e” trong “em”, đọc ngắn.',f:'Răng trên chạm nhẹ môi dưới, thổi hơi ra — giống “ph”.',
+ 'ɡ':'Giống “g” trong “ga”, rung cổ, không kèm “ơ”.',h:'Thở hơi nhẹ từ cổ họng — giống “h” trong “hà”.','ɪ':'Âm “i” ngắn, miệng hơi thả lỏng (giữa “i” và “ê”).','dʒ':'Lưỡi chạm sau răng trên, môi hơi chu, bật ra “dj” — gần “gi” nhưng mạnh hơn.',l:'Đầu lưỡi chạm sau răng trên — giống “l” tiếng Việt.',m:'Mím môi, ngân “mmm” qua mũi.',n:'Đầu lưỡi chạm sau răng trên, ngân “nnn” qua mũi.',
+ 'ɑ':'Mở miệng to, hạ lưỡi — như “a” trong “ba” nhưng sâu hơn.',p:'Mím môi, bật hơi mạnh (đặt tay trước miệng thấy có hơi) — không rung cổ, khác “b”.',kw:'Đọc “k” rồi tròn môi lướt sang “w” liền nhau — như “qu” trong “quà”.',r:'Cong đầu lưỡi lên nhưng không chạm vòm miệng, môi hơi tròn — không rung lưỡi như “r” tiếng Việt.',s:'Rít hơi qua kẽ răng “sss” — giống “x” tiếng Việt.',t:'Đầu lưỡi chạm sau răng trên, bật hơi — giống “th” tiếng Việt.',
+ 'ʌ':'Âm ngắn, miệng mở vừa — giống “ă/â” trong “ăn”.',v:'Răng trên chạm môi dưới, rung cổ “vvv” — giống “v”.',w:'Tròn môi như “u” rồi mở nhanh sang âm sau.',ks:'Chữ x cuối từ đọc là /ks/: “k” nối ngay “x” tiếng Việt.',j:'Giống “d” giọng miền Nam trong “dô” (/j/).',z:'Như “s” nhưng rung cổ, ngân “zzz” như tiếng ong.'};
+const ipaOf=w=>ONSET[String(w).toLowerCase()]||null;
+// Kho âm mẫu (IndexedDB trên thiết bị)
+const SND={db:null,cache:{},
+ open(){return this.db||(this.db=new Promise((r,j)=>{try{const q=indexedDB.open('lew-snd',1);q.onupgradeneeded=()=>q.result.createObjectStore('s');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)}catch(e){j(e)}}))},
+ async get(k){if(k in this.cache)return this.cache[k];try{const d=await this.open();const v=await new Promise(r=>{const q=d.transaction('s').objectStore('s').get(k);q.onsuccess=()=>r(q.result||null);q.onerror=()=>r(null)});this.cache[k]=v;return v}catch(e){return null}},
+ async set(k,blob){this.cache[k]=blob;try{const d=await this.open();await new Promise(r=>{const t=d.transaction('s','readwrite');blob?t.objectStore('s').put(blob,k):t.objectStore('s').delete(k);t.oncomplete=r;t.onerror=r})}catch(e){}},
+ async keys(){try{const d=await this.open();return await new Promise(r=>{const q=d.transaction('s').objectStore('s').getAllKeys();q.onsuccess=()=>r(q.result||[]);q.onerror=()=>r([])})}catch(e){return []}}};
+// Cắt bỏ khoảng lặng đầu/cuối bản thu và lưu thành WAV (phát được trên mọi điện thoại)
+async function trimAudio(blob){try{const AC=window.AudioContext||window.webkitAudioContext;const ctx=new AC();const ab=await blob.arrayBuffer();const buf=await new Promise((r,j)=>{const p=ctx.decodeAudioData(ab,r,j);if(p&&p.then)p.then(r,j)});
+ const d=buf.getChannelData(0),sr=buf.sampleRate,win=Math.floor(sr*.01);let mx=0;for(let i=0;i<d.length;i++)mx=Math.max(mx,Math.abs(d[i]));if(!mx)return blob;
+ const th=mx*.12;let s=0,e=d.length;for(let i=0;i<d.length;i+=win){let m=0;for(let j=i;j<i+win&&j<d.length;j++)m=Math.max(m,Math.abs(d[j]));if(m>th){s=i;break}}
+ for(let i=d.length-win;i>0;i-=win){let m=0;for(let j=i;j<i+win&&j<d.length;j++)m=Math.max(m,Math.abs(d[j]));if(m>th){e=i+win;break}}
+ s=Math.max(0,s-Math.floor(sr*.06));e=Math.min(d.length,e+Math.floor(sr*.12));const n=e-s;if(n<sr*.05)return blob;
+ const out=new DataView(new ArrayBuffer(44+n*2));const W=(o,str)=>{for(let i=0;i<str.length;i++)out.setUint8(o+i,str.charCodeAt(i))};
+ W(0,'RIFF');out.setUint32(4,36+n*2,true);W(8,'WAVE');W(12,'fmt ');out.setUint32(16,16,true);out.setUint16(20,1,true);out.setUint16(22,1,true);out.setUint32(24,sr,true);out.setUint32(28,sr*2,true);out.setUint16(32,2,true);out.setUint16(34,16,true);W(36,'data');out.setUint32(40,n*2,true);
+ const g=.9/mx;for(let i=0;i<n;i++){const v=Math.max(-1,Math.min(1,d[s+i]*g));out.setInt16(44+i*2,v<0?v*0x8000:v*0x7fff,true)}try{ctx.close()}catch(e){}return new Blob([out],{type:'audio/wav'})}catch(e){return blob}}
+function playBlob(b){return new Promise(r=>{if(!b)return r(false);try{const a=new Audio(URL.createObjectURL(b));a.onended=()=>r(true);a.onerror=()=>r(false);a.play().catch(()=>r(false));setTimeout(()=>r(false),6000)}catch(e){r(false)}})}
+// Chuỗi đọc phonics: [âm mẫu ×2] → từ chậm → từ. Chưa có âm mẫu thì chỉ đọc từ.
+async function phonSeqFor(word){const ipa=ipaOf(word),b=ipa&&await SND.get(ipa);
+ return b?[{f:()=>playBlob(b)},800,{f:()=>playBlob(b)},1100,{t:word,o:{rate:.6}},1000,{t:word}]:[{t:word},1200,{t:word,o:{rate:.6}},1200,{t:word}]}
 const PRAISE=['Great job!','Super!','Well done!','You did it!','Wonderful!','Good listening!'];
 function toast(t,ms=1100){const el=$('#toast');el.innerHTML=t;el.classList.add('show');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('show'),ms)}
 function confetti(){const c=$('#confetti');const cols=['#FF6F61','#FFC93C','#21B6A8','#4C9AFF','#B57CFF'];c.innerHTML=Array.from({length:40},()=>`<i style="left:${rnd(100)}%;background:${cols[rnd(5)]};animation-delay:${Math.random()*.5}s"></i>`).join('');setTimeout(()=>c.innerHTML='',2200)}
@@ -473,7 +497,7 @@ function kidTop(title,back){
  return `<div class="top">${back?`<button class="iconbtn" data-go="${back}" aria-label="Quay lại">⬅️</button>`:''}<div class="grow kid" style="font-size:22px;font-weight:800">${title||''}</div><span class="pill">⭐ ${S.stars}</span><span class="pill">🌰 ${S.seeds}</span><button class="iconbtn" data-go="pin" aria-label="Khu phụ huynh">🔒</button></div>`}
 function bindGo(root=document){$$('[data-go]',root).forEach(b=>b.onclick=()=>{Sfx.tap();const g=b.dataset.go;const [v,a]=g.split(':');go(v,a)})}
 function go(v,arg){Voice.stop();$('#confetti').innerHTML='';ui.view=v;kidMode=v!=='parent';document.body.className=v==='parent'?'parent':'';
- ({home,map:mapView,unit:unitView,collection,review:reviewStart,talk:talkView,pin:pinView,parent:()=>Parent.open(arg)}[v]||home)(arg);window.scrollTo(0,0)}
+ ({home,sounds:soundsView,map:mapView,unit:unitView,collection,review:reviewStart,talk:talkView,pin:pinView,parent:()=>Parent.open(arg)}[v]||home)(arg);window.scrollTo(0,0)}
 
 function todayLesson(){const t=S.taughtTo;if(!t)return null;const u=BOOK.find(x=>x.n===t.u);if(!u)return null;const st=stepsFor(u).find(s=>s.k==='L'+t.l)||stepsFor(u)[0];return {u,k:st.k,label:`Unit ${u.n} · ${st.L} ${st.en} (sách tr.${st.pg})`}}
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
@@ -484,7 +508,7 @@ async function installHelp(){if(deferredInstall){deferredInstall.prompt();deferr
 function home(){
  const due=dueWords().length,lim=S.settings.dailyMin+(S.override[today()]||0);
  app().innerHTML=kidTop('')+`<div class="scene"><div class="home"><div class="hero"><div class="bubble" id="hb">Hello${S.settings.name?', '+esc(S.settings.name):''}! Let\u2019s play!</div><button id="kw" aria-label="Coco nói xin chào" style="background:none">${KIWI(230)}</button><h1>Little English World</h1><div class="muted" style="font-weight:800">Hôm nay: ${minutesToday()}/${lim} phút</div></div>
- <div class="menu">${todayLesson()?`<button class="big sun" id="tl">📖 Ôn bài cô vừa dạy<br><small style="font-size:16px">${esc(todayLesson().label)}</small></button>`:''}<button class="big" data-go="map">🗺️ Hành trình học</button><button class="big teal" data-go="review">🔁 Ôn bài cũ ${due?`<span class="pill" style="font-size:16px;color:var(--ink)">${due}</span>`:''}</button><button class="big sun" data-go="collection">🎁 Bộ sưu tập</button><button class="big white" data-go="talk">💬 Nói chuyện với Coco</button>${BUILD==='pwa'&&!standalone()?'<button class="big white" id="inst">📲 Cài vào màn hình chính</button>':''}</div></div></div>`;
+ <div class="menu">${todayLesson()?`<button class="big sun" id="tl">📖 Ôn bài cô vừa dạy<br><small style="font-size:16px">${esc(todayLesson().label)}</small></button>`:''}<button class="big" data-go="map">🗺️ Hành trình học</button><button class="big teal" data-go="review">🔁 Ôn bài cũ ${due?`<span class="pill" style="font-size:16px;color:var(--ink)">${due}</span>`:''}</button><button class="big sun" data-go="collection">🎁 Bộ sưu tập</button><button class="big white" data-go="sounds">🔤 Bảng âm</button><button class="big white" data-go="talk">💬 Nói chuyện với Coco</button>${BUILD==='pwa'&&!standalone()?'<button class="big white" id="inst">📲 Cài vào màn hình chính</button>':''}</div></div></div>`;
  bindGo();if($('#inst'))$('#inst').onclick=installHelp;if($('#tl'))$('#tl').onclick=()=>{const t=todayLesson();Sfx.tap();startStep(t.u,t.k,{review:true})};$('#kw').onclick=()=>{Voice.say("Hello! I\u2019m Coco. Let\u2019s play!")};
 }
 function mapView(){
@@ -560,7 +584,7 @@ function choose(el,o){return new Promise(res=>{
  const vi=o.vi&&S.settings.showVi?`<div class="muted" style="font:700 15px Nunito,system-ui,sans-serif">${esc(o.vi)}</div>`:'';
  el.innerHTML=`<div class="act"><div class="prompt"><button class="speak" aria-label="Nghe lại">🔊</button><div>${o.label}${vi}</div></div>${o.top||''}<div class="opts" style="${o.cols?`grid-template-columns:repeat(${o.cols},minmax(0,1fr))`:''}">${o.opts.map(x=>`<button class="card" data-k="${esc(x.k)}"><div class="pic" ${o.small?'style="font-size:clamp(40px,8vw,64px)"':''}>${pic(x.pic)}</div>${x.lbl?`<div class="lbl">${esc(x.lbl)}</div>`:''}</button>`).join('')}</div></div>`;
  const sp=$('.speak',el);let t0=0,tries=0,locked=false;
- const play=async()=>{sp.classList.add('on');await Voice.say(o.say);sp.classList.remove('on')};
+ const play=async()=>{sp.classList.add('on');if(o.sound){await playBlob(o.sound);await sleep(600);await playBlob(o.sound)}else await Voice.say(o.say);sp.classList.remove('on')};
  sp.onclick=()=>{play()};
  (async()=>{await sleep(250);await play();t0=performance.now()})();
  $$('.card',el).forEach(b=>b.onclick=async()=>{
@@ -591,8 +615,11 @@ function rYN(w,pool,o={}){if(!isNoun(w))return rListen(w,pool,{once:o.once});ret
  return choose(el,{say:v[0],label:esc(v[0]),vi:'Nhìn hình, nghe câu hỏi rồi chọn Có / Không',top:`<div class="card" style="width:min(220px,50vw);cursor:default"><div class="pic">${pic(w.pic)}</div></div>`,cols:2,opts:[{k:'yes',pic:'👍',lbl:'Yes'},{k:'no',pic:'👎',lbl:'No'}],answer:isYes?'yes':'no',wid:w.id,game:'yn',after:isYes?v[1]:v[2]+' '+itIs(w)+'.',once:o.once})}}
 function rCount(e,name,n,nums,o={}){return el=>{const opts=shuffle([n,...sample([...Array(12).keys()].map(x=>x+1).filter(x=>x!==n),2)]);const numW=nums.find(x=>x.pic==='n:'+n);
  return choose(el,{say:`How many ${name}?`,label:`How many ${esc(name)}?`,vi:'Đếm xem có bao nhiêu?',top:`<div class="card" style="width:min(300px,70vw);aspect-ratio:auto;padding:14px;cursor:default"><div class="pic" style="font-size:150px">${pic('x:'+e+':'+n)}</div></div>`,opts:opts.map(k=>({k:'n'+k,pic:'n:'+k})),answer:'n'+n,wid:numW?numW.id:'S:count:'+n,game:'count',after:`${n}!`,once:o.once})}}
-function rPhon(p,phons,u,o={}){return el=>{const letters=[...new Set(phons.map(x=>x[0]).concat(sample('ABCDEFGHIJKLMNOPRSTW'.split('').filter(l=>!phons.some(x=>x[0]===l)),3)))];const opts=shuffle([p[0],...sample(letters.filter(l=>l!==p[0]),2)]);
- return choose(el,{say:p[1],label:'Which letter?',vi:`"${p[1]}" bắt đầu bằng chữ cái nào?`,top:`<div style="font-size:90px">${pic(p[3])}</div>`,opts:opts.map(l=>({k:l,pic:'L:'+l})),answer:p[0],wid:'P:'+u.id+':'+p[0]+p[1],game:'phon',after:`${p[1]}`,once:o.once})}}
+function rPhon(p,phons,u,o={}){return el=>SND.get(ipaOf(p[1])).then(blob=>{
+ if(blob){const others=phonList().filter(s=>s.ipa!==ipaOf(p[1])).map(s=>s.items[0]);const opts=shuffle([{k:p[1],pic:p[3]},...sample(others,2).map(x=>({k:x.w,pic:x.pic}))]);
+  return choose(el,{say:'',sound:blob,label:'Which picture starts with this sound?',vi:`Nghe âm /${ipaOf(p[1])}/ — hình nào bắt đầu bằng âm này?`,opts,answer:p[1],wid:'P:'+u.id+':'+p[0]+p[1],game:'phon',after:p[1],once:o.once})}
+ const letters=[...new Set(phons.map(x=>x[0]).concat(sample('ABCDEFGHIJKLMNOPRSTW'.split('').filter(l=>!phons.some(x=>x[0]===l)),3)))];const opts=shuffle([p[0],...sample(letters.filter(l=>l!==p[0]),2)]);
+ return choose(el,{say:p[1],label:'Which letter?',vi:`"${p[1]}" bắt đầu bằng chữ cái nào?`,top:`<div style="font-size:90px">${pic(p[3])}</div>`,opts:opts.map(l=>({k:l,pic:'L:'+l})),answer:p[0],wid:'P:'+u.id+':'+p[0]+p[1],game:'phon',after:`${p[1]}`,once:o.once})})}
 
 // ===== CÁC TRÒ CHƠI ĐẶC BIỆT =====
 function rMatch(ws){return el=>new Promise(res=>{
@@ -711,9 +738,21 @@ function rFlash(w){return el=>new Promise(res=>{
 function rSentFlash(s){return el=>new Promise(res=>{
  el.innerHTML=`<div class="act"><div class="flash"><div class="pic">${pic(s.pic)}</div><div class="w" style="font-size:34px;text-align:center">${esc(s.en)}</div>${S.settings.showVi?`<div class="vi">${esc(s.vi)}</div>`:''}</div><div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
  const play=()=>Voice.say(s.en);$('#again',el).onclick=play;play();$('#nx',el).onclick=()=>res({skip:true})})}
-function rPhonIntro(p){return el=>new Promise(res=>{
- el.innerHTML=`<div class="act"><div class="flash"><div style="font-size:120px;line-height:1">${pic('L:'+p[0])}</div><div style="font-size:90px">${pic(p[3])}</div><div class="w">${esc(p[1])}</div>${S.settings.showVi?`<div class="vi">${esc(p[2])}</div>`:''}${ONSET[p[1]]?`<div class="ipa">Âm đầu /${esc(ONSET[p[1]])}/ · phụ huynh mở audio sách Lesson 4 (chant) để bé nghe âm chuẩn</div>`:''}</div><div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big white" id="slow">🐢 Đọc chậm</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
- $('#slow',el).onclick=()=>Voice.seq([{t:p[1],o:{rate:.5}},1000,{t:p[1],o:{rate:.5}}]);Voice._el=el;const play=()=>Voice.seq(phonSeq(p[0],p[1]));$('#again',el).onclick=play;play();$('#nx',el).onclick=()=>res({skip:true})})}
+function rPhonIntro(p){return el=>new Promise(async res=>{
+ const ipa=ipaOf(p[1]),has=ipa&&!!(await SND.get(ipa));
+ el.innerHTML=`<div class="act"><div class="flash"><div class="row" style="gap:18px"><div style="font-size:110px;line-height:1">${pic('L:'+p[0])}</div>${ipa?`<div style="font:800 64px 'Baloo 2',Nunito,sans-serif;color:#7C3AED;background:#F3E8FF;border-radius:22px;padding:4px 18px">/${esc(ipa)}/</div>`:''}</div><div style="font-size:90px">${pic(p[3])}</div><div class="w">${esc(p[1])}</div>${S.settings.showVi?`<div class="vi">${esc(p[2])}</div>`:''}
+ ${ipa?`<div class="muted" style="font-weight:700;max-width:460px;text-align:center">👄 ${esc(TIPS[ipa]||'')}</div>`:''}${ipa&&!has?`<div class="note" style="font-size:13px">Chưa có âm mẫu /${esc(ipa)}/ — phụ huynh thu âm 1 lần trong 🔒 → <b>🔤 Bảng âm IPA</b> (theo audio sách Lesson 4). Hiện máy chỉ đọc từ “${esc(p[1])}”.</div>`:''}</div>
+ <div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big white" id="slow">🐢 Đọc chậm</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
+ Voice._el=el;const play=async()=>Voice.seq(await phonSeqFor(p[1]));$('#again',el).onclick=()=>{play()};
+ $('#slow',el).onclick=async()=>{const b=ipa&&await SND.get(ipa);Voice.seq(b?[{f:()=>playBlob(b)},900,{t:p[1],o:{rate:.5}},1000,{t:p[1],o:{rate:.5}}]:[{t:p[1],o:{rate:.5}},1000,{t:p[1],o:{rate:.5}}])};
+ play();$('#nx',el).onclick=()=>{Voice.stop();res({skip:true})}})}
+// Bảng âm IPA cho bé: chạm để nghe âm mẫu + từ ví dụ
+function phonList(){const seen={};const out=[];BOOK.forEach(u=>(u.phon||[]).forEach(p=>{const ipa=ipaOf(p[1]);if(!ipa)return;(seen[ipa]=seen[ipa]||{ipa,items:[]}).items.push({L:p[0],w:p[1],vi:p[2],pic:p[3],u:u.n});if(seen[ipa].items.length===1)out.push(seen[ipa])}));return out}
+async function soundsView(){
+ const keys=await SND.keys();const list=phonList();
+ app().innerHTML=kidTop('Bảng âm','home')+`<div class="scene"><p class="muted" style="font-weight:800;text-align:center">Chạm vào ô để nghe âm và từ ví dụ</p><div class="stickers">${list.map((s,i)=>`<button class="sticker" data-i="${i}" style="position:relative">${keys.includes(s.ipa)?'':'<span style="position:absolute;right:8px;top:6px;font-size:12px" title="Chưa có âm mẫu">🔈</span>'}<div style="font:800 34px 'Baloo 2',Nunito,sans-serif;color:#7C3AED">/${esc(s.ipa)}/</div><div class="em" style="font-size:42px">${pic(s.items[0].pic)}</div><b>${[...new Set(s.items.map(x=>x.L.toLowerCase()))].map(esc).join(' · ')}</b><div class="muted">${s.items.map(x=>esc(x.w)).join(', ')}</div></button>`).join('')}</div></div>`;
+ bindGo();$$('.sticker[data-i]').forEach(b=>b.onclick=async()=>{const s=list[+b.dataset.i];Voice._el=null;Voice.stop();Voice.seq(await phonSeqFor(s.items[0].w))});
+}
 function rStory(u){return el=>new Promise(res=>{
  let vi=S.settings.showVi,playing=false;
  el.innerHTML=`<div class="act"><div class="stage"><div class="actor" id="ak" style="left:2%">${KIWI(150)}</div><div class="prop" id="prop">🎬</div><div class="actor" id="am" style="right:2%"><div style="font-size:120px;line-height:1">👧</div><b class="kid">Mia</b></div></div><div class="sub" id="sub">Bấm ▶ để xem truyện</div><div class="row"><button class="big teal" id="pl">▶ Xem truyện</button><button class="big white" id="vt">Nghĩa tiếng Việt: ${vi?'Bật':'Tắt'}</button><button class="big" id="nx" disabled>Trả lời câu hỏi ➜</button></div></div>`;
@@ -844,7 +883,7 @@ function pinView(){
 }
 
 // ===== KHU PHỤ HUYNH =====
-const TABS=[['overview','📊 Tổng quan'],['dobai','✅ Dò bài'],['words','📚 Từ vựng'],['tests','📝 Kiểm tra'],['reports','🧾 Báo cáo'],['plan','🗓️ Chương trình'],['voice','🎙️ Giọng bé'],['docs','📁 Tài liệu'],['settings','⚙️ Cài đặt']];
+const TABS=[['overview','📊 Tổng quan'],['dobai','✅ Dò bài'],['words','📚 Từ vựng'],['tests','📝 Kiểm tra'],['reports','🧾 Báo cáo'],['plan','🗓️ Chương trình'],['ipa','🔤 Bảng âm IPA'],['voice','🎙️ Giọng bé'],['docs','📁 Tài liệu'],['settings','⚙️ Cài đặt']];
 const fmtD=t=>t?new Date(t).toLocaleDateString('vi-VN'):'—';
 const lvTag=l=>`<span class="lvl l${l}">${LEVELS[l]}</span>`;
 const colorFor=s=>s==null?'#CBD5E1':s>=80?'#2BA84A':s>=60?'#21B6A8':s>=40?'#4C9AFF':s>=20?'#F59E0B':'#E5484D';
@@ -926,6 +965,20 @@ const Parent={tab:'overview',open(t){this.tab=t||this.tab;this.render()},
   $$('[data-m]').forEach(b=>b.onclick=()=>{const id=b.dataset.m,v=+b.dataset.v;S.dobai=S.dobai||{};const prev=S.dobai[id];
    if(!prev||Date.now()-prev.t>6*HOUR){record(id,'say',v>0,{hint:v===1});if(v===2){W(id).spoke++}(S.said[id]=S.said[id]||[]).unshift({t:Date.now(),x:v===2?'Phụ huynh dò: tự nói được':v===1?'Phụ huynh dò: cần gợi ý':'Phụ huynh dò: chưa được',ok:v===2?1:0});S.said[id]=S.said[id].slice(0,5)}
    S.dobai[id]={v,t:Date.now()};save();rr()})},
+ ipa(){const list=phonList();
+  return `<div class="box" style="margin-top:14px"><h3>🔤 Bảng âm IPA (Phonics Lesson 4)</h3>
+  <div class="note blue">Giọng máy trên điện thoại chỉ đọc chuẩn <b>cả từ</b> (cake, duck…), còn <b>âm lẻ</b> như /k/, /æ/ thì đọc sai. Vì vậy âm mẫu do phụ huynh thu <b>1 lần</b> cho mỗi âm:<br>1) Mở audio sách Lesson 4 (<i>Listen, point, and repeat</i> / chant), nghe cô đọc âm.<br>2) Bấm <b>🎙️ Thu âm</b> và đọc theo <b>chỉ âm đó</b> (ví dụ /k/ — gọn, không kèm “ơ”). App tự cắt khoảng lặng.<br>3) Hoặc ghi bằng app Ghi âm của điện thoại rồi bấm <b>📁 Chọn file</b>.<br>Sau khi có âm mẫu: thẻ chữ cái phát <b>âm ×2 → từ chậm → từ</b>, và bài kiểm tra chuyển thành “nghe âm, chọn hình bắt đầu bằng âm đó”.</div>
+  <p class="muted" id="ipacount">Đang kiểm tra…</p>${Rec.can?'':'<p class="note">Bản trong Claude không dùng được micro — dùng 📁 Chọn file, hoặc thu âm trên bản app điện thoại.</p>'}
+  <div class="scroll"><table class="stack"><thead><tr><th>Âm</th><th>Chữ · từ ví dụ</th><th>Khẩu hình (cho phụ huynh)</th><th>Âm mẫu</th></tr></thead><tbody>${list.map((s,i)=>`<tr><td><b style="font:800 26px 'Baloo 2',Nunito,sans-serif;color:#7C3AED">/${esc(s.ipa)}/</b></td><td>${s.items.map(x=>`${pic(x.pic)} <b>${esc(x.L)}${esc(x.L.toLowerCase())}</b> ${esc(x.w)} <span class="muted">(U${x.u})</span> <button class="btn ghost" data-sw="${esc(x.w)}" style="min-height:32px;padding:4px 8px">🔊</button>`).join('<br>')}</td><td style="max-width:280px">${esc(TIPS[s.ipa]||'')}</td><td style="white-space:nowrap"><span data-st="${esc(s.ipa)}" class="lvl l0">…</span><br>${Rec.can?`<button class="btn" data-rec="${esc(s.ipa)}">🎙️ Thu âm</button> `:''}<label class="btn ghost">📁 Chọn file<input type="file" accept="audio/*" data-file="${esc(s.ipa)}" hidden></label> <button class="btn ghost" data-play="${esc(s.ipa)}">▶️</button> <button class="btn ghost" data-del="${esc(s.ipa)}">🗑️</button></td></tr>`).join('')}</tbody></table></div></div>`},
+ async bind_ipa(){const list=phonList();const refresh=async()=>{const ks=await SND.keys();$$('[data-st]').forEach(x=>{const ok=ks.includes(x.dataset.st);x.className='lvl '+(ok?'l3':'l1');x.textContent=ok?'✓ Đã có':'Chưa có'});const n=list.filter(s=>ks.includes(s.ipa)).length;$('#ipacount').textContent=`Đã có âm mẫu: ${n}/${list.length} âm.`};refresh();
+  $$('[data-sw]').forEach(b=>b.onclick=()=>Voice.say(b.dataset.sw,{force:true,rate:.6}));
+  $$('[data-play]').forEach(b=>b.onclick=async()=>{const x=await SND.get(b.dataset.play);if(x)playBlob(x);else toast('Chưa có âm mẫu',1400)});
+  $$('[data-del]').forEach(b=>b.onclick=()=>confirmDlg(`Xoá âm mẫu /${b.dataset.del}/?`,async()=>{await SND.set(b.dataset.del,null);refresh()}));
+  $$('[data-file]').forEach(inp=>inp.onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await trimAudio(f);await SND.set(inp.dataset.file,t);await playBlob(t);toast('Đã lưu âm mẫu /'+inp.dataset.file+'/',1500);refresh()});
+  $$('[data-rec]').forEach(b=>b.onclick=async()=>{const ipa=b.dataset.rec;try{await Rec.get()}catch(e){toast('🎙️ Chưa được phép dùng micro — vào Cài đặt điện thoại cho phép nhé',3000);return}
+   const old=b.textContent;b.disabled=true;for(let i=3;i>0;i--){b.textContent='Chuẩn bị… '+i;await sleep(700)}b.textContent='🔴 Đọc âm ngay!';const raw=await Rec.record(1800);b.textContent='Đang xử lý…';
+   const t=raw?await trimAudio(raw):null;b.textContent=old;b.disabled=false;if(!t)return toast('Chưa thu được — thử lại nhé',1800);await playBlob(t);
+   confirmDlg(`Nghe lại xong. Lưu bản này làm âm mẫu /${ipa}/?`,async()=>{await SND.set(ipa,t);toast('Đã lưu âm mẫu /'+ipa+'/',1500);refresh()})})},
  voice(){return `<div class="box" style="margin-top:14px"><h3>🎙️ Giọng bé đã ghi</h3>${Rec.can?`<p class="muted">Mỗi lần bé bấm 🎙️/🎤 trong bài, app lưu lại 3 giây giọng bé ngay trên điện thoại này (không gửi đi đâu, giữ 80 bản gần nhất). Chị nghe lại để biết bé phát âm thế nào.</p><div id="clips" class="muted">Đang tải…</div><button class="btn red" id="clr" style="margin-top:10px">Xoá tất cả bản ghi</button>`:`<p class="note">Bản đang mở trong Claude không được phép dùng micro để ghi âm. Hãy dùng <b>bản app điện thoại</b> (cài vào màn hình chính) để bé ghi âm và phụ huynh nghe lại. Bên dưới là những gì bé đã nói được nhận dạng thành chữ (nếu thiết bị hỗ trợ).</p>`}
   <h3 style="margin-top:16px">Câu bé đã nói (nhận dạng / phụ huynh chấm)</h3>${Object.entries(S.said).sort((a,b)=>b[1][0].t-a[1][0].t).slice(0,30).map(([id,l])=>{const w=wordById(id);return `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(w?w.en:sentText(id)||id)}</b> · ${l.slice(0,3).map(x=>`${x.ok?'✅':'🔸'} ${esc(x.x)}`).join(' · ')}</div>`}).join('')||'<p class="muted">Chưa có.</p>'}</div>`},
  async bind_voice(){if(!Rec.can)return;const box=$('#clips');const cl=await Clips.list(80);
