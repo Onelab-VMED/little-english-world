@@ -282,11 +282,12 @@ function pic(p){
 const KIWI=(w=200)=>`<svg class="kiwi" width="${w}" viewBox="0 0 220 200" aria-label="Kiwi"><ellipse cx="110" cy="186" rx="62" ry="9" fill="#0000001a"/><path d="M86 164l-8 20M74 184h18M128 164l8 20M126 184h18" stroke="#E8913A" stroke-width="6" stroke-linecap="round"/><ellipse cx="110" cy="112" rx="72" ry="62" fill="#8B5E34"/><ellipse cx="110" cy="128" rx="48" ry="40" fill="#B98552"/><path d="M52 92q-12 22 4 44" stroke="#6E4724" stroke-width="7" fill="none" stroke-linecap="round"/><circle cx="88" cy="88" r="17" fill="#fff"/><circle cx="132" cy="88" r="17" fill="#fff"/><circle cx="91" cy="91" r="9" fill="#23324A"/><circle cx="129" cy="91" r="9" fill="#23324A"/><circle cx="94" cy="87" r="3" fill="#fff"/><circle cx="132" cy="87" r="3" fill="#fff"/><path d="M110 104q34 10 70 4q-34 14 -70 6z" fill="#F2A93B"/><circle cx="76" cy="114" r="8" fill="#FF8FA3" opacity=".6"/><circle cx="144" cy="114" r="8" fill="#FF8FA3" opacity=".6"/><path d="M96 46q14 -22 28 0" stroke="#7CCB5B" stroke-width="8" fill="none" stroke-linecap="round"/><ellipse cx="110" cy="40" rx="10" ry="7" fill="#7CCB5B"/></svg>`;
 
 // ===== TRẠNG THÁI & LƯU TRỮ =====
-const DEF=()=>({v:1,updated:0,settings:{pin:'1234',pinSet:false,dailyMin:15,rate:0.85,showVi:true,name:'',unlockAll:false},words:{},confuse:{},units:{},stars:0,seeds:0,badges:[],stickers:[],days:{},tests:[],log:[],brave:0,said:{},flags:{},customUnits:[],sources:[],override:{}});
+const DEF=()=>({v:1,updated:0,settings:{pin:'1234',pinSet:false,dailyMin:15,rate:0.7,rateV2:true,fbLang:'vi',showVi:true,name:'',unlockAll:false},words:{},confuse:{},units:{},stars:0,seeds:0,badges:[],stickers:[],days:{},tests:[],log:[],brave:0,said:{},flags:{},customUnits:[],sources:[],override:{}});
 let S=DEF();
 const Store={db:null,uid:null,mode:'local',busy:false,pend:false,cpend:false,timer:null,err:'',
  async init(){
   try{const l=localStorage.getItem('lew-state');if(l)S=Object.assign(DEF(),JSON.parse(l))}catch(e){}
+  this.migrate();
   try{
    if(!window.claude)return;
    const db=await claude.use('db'),us=await claude.use('user');if(!db||!us)return;
@@ -297,8 +298,10 @@ const Store={db:null,uid:null,mode:'local',busy:false,pend:false,cpend:false,tim
    this.mode='cloud';
    if(a.exists){const d=JSON.parse(a.data().json||'{}');if((d.updated||0)>=(S.updated||0))S=Object.assign(DEF(),d,{customUnits:S.customUnits,sources:S.sources})}
    if(b.exists){const c=JSON.parse(b.data().json||'{}');S.customUnits=c.customUnits||[];S.sources=c.sources||[]}
+   this.migrate();
   }catch(e){this.err=e&&e.code||'lỗi';this.mode='local'}
  },
+ migrate(){const s=S.settings;if(!s.rateV2){s.rate=Math.min(s.rate||.7,.7);s.rateV2=true}if(!s.fbLang)s.fbLang='vi'},
  save(content){S.updated=Date.now();if(content)this.cpend=true;this.pend=true;
   try{localStorage.setItem('lew-state',JSON.stringify(S))}catch(e){}
   clearTimeout(this.timer);this.timer=setTimeout(()=>this.flush(),2500)},
@@ -332,16 +335,18 @@ const Voice={tts:null,dict:null,fails:0,warned:false,unlocked:false,
  get can(){return !!this.tts||('speechSynthesis' in window)},
  unlock(){if(this.unlocked)return;this.unlocked=true;try{if(!this.tts&&'speechSynthesis' in window){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}try{Sfx.ctx=Sfx.ctx||new (window.AudioContext||window.webkitAudioContext)();Sfx.ctx.resume&&Sfx.ctx.resume()}catch(e){}},
  async say(text,o={}){
-  const rate=o.rate||S.settings.rate;
-  if(this.tts){try{await this.tts.speak(text,{rate,language:o.lang||'en',voice:o.voice||'airy'});return true}catch(e){if(e&&(e.code==='not_granted'))this.tts=null;else if(e&&e.code==='viewer_stopped')return false;}}
+  const short=text.trim().split(/\s+/).length<=2&&o.lang!=='vi';const rate=(o.rate||S.settings.rate)*(short?.9:1);
+  if(this.tts){try{await this.tts.speak(text,{rate:Math.max(.7,Math.min(1.5,rate)),language:o.lang||'en',voice:o.voice||'airy'});return true}catch(e){if(e&&(e.code==='not_granted'))this.tts=null;else if(e&&e.code==='viewer_stopped')return false;}}
   if(!('speechSynthesis' in window))return false;
   return new Promise(res=>{let started=false,done=false,t1,t2;const fin=v=>{if(done)return;done=true;clearTimeout(t1);clearTimeout(t2);res(v)};
-   try{const ss=speechSynthesis;if(ss.speaking||ss.pending)ss.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=o.lang==='vi'?'vi-VN':'en-US';u.rate=Math.max(.6,rate-.05);u.pitch=o.voice==='glassy'?1.25:1.05;
-    const vs=ss.getVoices();const v=vs.find(v=>u.lang==='en-US'?/en[-_]US/i.test(v.lang)&&/Samantha|Google|Aria|Jenny|female/i.test(v.name):/vi/i.test(v.lang))||vs.find(v=>u.lang==='en-US'?/en[-_]US/i.test(v.lang):/vi/i.test(v.lang));if(v)u.voice=v;
+   try{const ss=speechSynthesis;if(ss.speaking||ss.pending)ss.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=o.lang==='vi'?'vi-VN':'en-US';u.rate=Math.max(.45,rate);u.pitch=o.voice==='glassy'?1.25:1.05;
+    const vs=ss.getVoices();const v=vs.find(v=>u.lang==='en-US'?/en[-_]US/i.test(v.lang)&&/Samantha|Google|Aria|Jenny|female/i.test(v.name):/vi/i.test(v.lang))||vs.find(v=>u.lang==='en-US'?/en[-_]US/i.test(v.lang):/vi/i.test(v.lang));if(v)try{u.voice=v}catch(e){}
     u.onstart=()=>{started=true;Voice.fails=0};u.onend=()=>fin(true);u.onerror=()=>fin(false);ss.speak(u);
     const words=text.trim().split(/\s+/).length;
     t1=setTimeout(()=>{if(!started){Voice.fails++;try{ss.cancel()}catch(e){}if(Voice.fails>=2&&!Voice.warned){Voice.warned=true;toast('🔇 Chưa phát được âm thanh: tắt chế độ im lặng và tăng âm lượng nhé',3200)}fin(false)}},2200);
     t2=setTimeout(()=>fin(false),2600+words*650/rate)}catch(e){fin(false)}})},
+ hasVi(){if(this.tts)return true;try{return speechSynthesis.getVoices().some(v=>/^vi/i.test(v.lang))}catch(e){return false}},
+ async seq(items){for(const it of items){if(typeof it==='number'){await sleep(it);continue}if(!document.body.contains(this._el||document.body))return;await this.say(it.t||it,it.o||{})}},
  stop(){try{this.tts&&this.tts.stop()}catch(e){}try{if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel()}catch(e){}}};
 addEventListener('pointerdown',()=>Voice.unlock(),{capture:true});
 // Ghi âm giọng bé (chỉ bản app điện thoại; trong Claude micro bị chặn)
@@ -362,6 +367,14 @@ const Sfx={ctx:null,
  ok(){this.tone([[660,.12],[880,.12],[1175,.22]])},no(){this.tone([[330,.18,'triangle'],[262,.22,'triangle']])},tap(){this.tone([[520,.06]])},win(){this.tone([[523,.12],[659,.12],[784,.12],[1047,.3]])}};
 async function saveFile(filename,data,type){try{const d=window.claude?await claude.use('downloads'):null;if(d){await d.save({filename,data});return true}}catch(e){}
  try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:type||'application/octet-stream'}));a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),500);return true}catch(e){return false}}
+const FB={vi:{ok:['Rất tốt','Giỏi quá','Đúng rồi','Hay lắm'],near:['Gần đúng rồi','Sắp đúng rồi'],retry:['Làm lại nha','Thử lại nha'],unclear:['Mình nghe chưa rõ, nói to hơn nha'],end:['Con cố gắng giỏi lắm, nghe mẫu nha'],pick:['Đúng rồi','Giỏi quá','Rất tốt']},
+ en:{ok:['Very good','Great job','Well done'],near:['Almost','So close'],retry:['Try again'],unclear:['Say it again, louder'],end:['Good try! Listen'],pick:['Yes','Good job','Great']}};
+const FBE={ok:'🌟',near:'👍',retry:'🔁',unclear:'👂',end:'💛',pick:'🌟'};
+function fb(kind){const lang=S.settings.fbLang==='en'||!Voice.hasVi()?'en':'vi';const n=S.settings.name;const a=FB[lang][kind];const t=a[rnd(a.length)]+(n?', '+n:'')+'!';
+ toast(`<span style="font-size:64px">${FBE[kind]}</span>`,1300);return Voice.say(t,{lang,rate:lang==='vi'?1:S.settings.rate,voice:'glassy'})}
+// âm đầu gần đúng cho trẻ bắt chước (đọc chậm, có khoảng nghỉ)
+const SOUND={A:'ah',B:'buh',C:'kuh',D:'duh',E:'eh',F:'fff',G:'guh',H:'huh',I:'ih',J:'juh',K:'kuh',L:'lll',M:'mmm',N:'nnn',O:'ah',P:'puh',Q:'kwuh',R:'rrr',S:'sss',T:'tuh',U:'uh',V:'vvv',W:'wuh',X:'ks',Y:'yuh',Z:'zzz'};
+const phonSeq=(L,word)=>[{t:word},1100,{t:SOUND[L]||L,o:{rate:.6}},800,{t:SOUND[L]||L,o:{rate:.6}},1000,{t:word,o:{rate:.55}}];
 const PRAISE=['Great job!','Super!','Well done!','You did it!','Wonderful!','Good listening!'];
 function toast(t,ms=1100){const el=$('#toast');el.innerHTML=t;el.classList.add('show');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('show'),ms)}
 function confetti(){const c=$('#confetti');const cols=['#FF6F61','#FFC93C','#21B6A8','#4C9AFF','#B57CFF'];c.innerHTML=Array.from({length:40},()=>`<i style="left:${rnd(100)}%;background:${cols[rnd(5)]};animation-delay:${Math.random()*.5}s"></i>`).join('');setTimeout(()=>c.innerHTML='',2200)}
@@ -544,14 +557,14 @@ function choose(el,o){return new Promise(res=>{
  (async()=>{await sleep(250);await play();t0=performance.now()})();
  $$('.card',el).forEach(b=>b.onclick=async()=>{
   if(locked)return;const k=b.dataset.k;tries++;const ms=t0?performance.now()-t0:0;
-  if(k===o.answer){locked=true;b.classList.add('right');Sfx.ok();toast(tries===1?'🎉 '+PRAISE[rnd(PRAISE.length)]:'👍 Đúng rồi!');
+  if(k===o.answer){locked=true;b.classList.add('right');Sfx.ok();
    if(tries>1)record(o.wid,o.game,true,{first:false,hint:tries>2});else record(o.wid,o.game,true,{ms});
-   if(o.after)await Voice.say(o.after);else await sleep(700);res({ok:tries===1,wid:o.wid})}
+   await fb('pick');if(o.after){await sleep(400);await Voice.say(o.after)}else await sleep(300);res({ok:tries===1,wid:o.wid})}
   else{Sfx.no();b.classList.add('wrong');setTimeout(()=>b.classList.remove('wrong'),450);
    if(tries===1)record(o.wid,o.game,false,{chosen:k,ms});
    if(o.once){locked=true;const r=$(`.card[data-k="${CSS.escape(o.answer)}"]`,el);r&&r.classList.add('hint');await sleep(1300);return res({ok:false,wid:o.wid})}
    if(tries>=2){const r=$(`.card[data-k="${CSS.escape(o.answer)}"]`,el);r&&r.classList.add('hint')}
-   toast('🤗 Thử lại nhé!');play()}
+   await fb('retry');await sleep(300);play()}
  });
 })}
 function distract(w,pool,n){
@@ -571,7 +584,7 @@ function rYN(w,pool,o={}){return el=>{const yes=Math.random()<.5;const q=yes?w:(
 function rCount(e,name,n,nums,o={}){return el=>{const opts=shuffle([n,...sample([...Array(12).keys()].map(x=>x+1).filter(x=>x!==n),2)]);const numW=nums.find(x=>x.pic==='n:'+n);
  return choose(el,{say:`How many ${name}?`,label:`How many ${esc(name)}?`,vi:'Đếm xem có bao nhiêu?',top:`<div class="card" style="width:min(300px,70vw);aspect-ratio:auto;padding:14px;cursor:default"><div class="pic" style="font-size:150px">${pic('x:'+e+':'+n)}</div></div>`,opts:opts.map(k=>({k:'n'+k,pic:'n:'+k})),answer:'n'+n,wid:numW?numW.id:'S:count:'+n,game:'count',after:`${n}!`,once:o.once})}}
 function rPhon(p,phons,u,o={}){return el=>{const letters=[...new Set(phons.map(x=>x[0]).concat(sample('ABCDEFGHIJKLMNOPRSTW'.split('').filter(l=>!phons.some(x=>x[0]===l)),3)))];const opts=shuffle([p[0],...sample(letters.filter(l=>l!==p[0]),2)]);
- return choose(el,{say:p[1],label:'Which letter?',vi:`"${p[1]}" bắt đầu bằng chữ cái nào?`,top:`<div style="font-size:90px">${pic(p[3])}</div>`,opts:opts.map(l=>({k:l,pic:'L:'+l})),answer:p[0],wid:'P:'+u.id+':'+p[0]+p[1],game:'phon',after:`${p[0]}. ${p[1]}!`,once:o.once})}}
+ return choose(el,{say:p[1],label:'Which letter?',vi:`"${p[1]}" bắt đầu bằng chữ cái nào?`,top:`<div style="font-size:90px">${pic(p[3])}</div>`,opts:opts.map(l=>({k:l,pic:'L:'+l})),answer:p[0],wid:'P:'+u.id+':'+p[0]+p[1],game:'phon',after:`${p[1]}`,once:o.once})}}
 
 // ===== CÁC TRÒ CHƠI ĐẶC BIỆT =====
 function rMatch(ws){return el=>new Promise(res=>{
@@ -636,27 +649,29 @@ const Mic={h:null,inited:false,listening:false,
   try{await Rec.get()}catch(e){btn.disabled=false;toast('🎙️ Chưa được phép dùng micro — vào Cài đặt điện thoại cho phép nhé',3000);return null}
   const p=Rec.record(3000);for(let i=3;i>0;i--){btn.innerHTML='🔴 Đang ghi… '+i;await sleep(1000)}const blob=await p;btn.innerHTML='🔊 Nghe lại giọng bé';await Rec.play(blob);btn.innerHTML=old;btn.disabled=false;
   if(blob&&meta)Clips.add({w:meta.id,en:meta.en,text:'',ok:null,t:Date.now(),blob});return blob}};
-function saidOk(id,text,w){const sc=simil(text,w.en);const s=W(id);s.stry++;(S.said[id]=S.said[id]||[]).unshift({t:Date.now(),x:text.split(' | ')[0].slice(0,60),ok:sc>=.6?1:0});S.said[id]=S.said[id].slice(0,5);if(sc>=.6)s.spoke++;return sc>=.6}
+function saidScore(id,text,w){const sc=Math.max(...String(text).split(' | ').map(x=>simil(x,w.en)));const s=W(id);s.stry++;(S.said[id]=S.said[id]||[]).unshift({t:Date.now(),x:text.split(' | ')[0].slice(0,60),ok:sc>=.6?1:0});S.said[id]=S.said[id].slice(0,5);if(sc>=.6)s.spoke++;return sc}
+const saidOk=(id,t,w)=>saidScore(id,t,w)>=.6;
 function rWhats(w,pool,o={}){return el=>new Promise(res=>{
  const mode=Mic.mode;let tries=0,heard=false;el.dataset.ans=w.id;const opts=shuffle([w,distract(w,pool,1)[0]||w]);
- el.innerHTML=`<div class="act"><div class="prompt"><button class="speak">🔊</button><div>What’s this?<div class="muted" style="font:700 15px Nunito,system-ui,sans-serif">${mode==='none'?'Nghe 2 nút, chọn nút nói đúng tên hình':'Bé nhìn hình và nói to tên đồ vật'}</div></div></div><div class="flash" style="width:min(360px,100%)"><div class="pic">${pic(w.pic)}</div><div id="heard" class="muted" style="font-weight:800;min-height:24px"></div></div>
+ el.innerHTML=`<div class="act"><div class="prompt"><button class="speak">🔊</button><div>What’s this?<div class="muted" style="font:700 15px Nunito,system-ui,sans-serif">${mode==='none'?'Nghe 2 nút, chọn nút nói đúng tên hình':'Bé nhìn hình và nói to tên đồ vật'}</div></div></div><div class="flash" style="width:min(360px,100%)"><div class="pic">${pic(w.pic)}</div><div id="heard" style="font-size:44px;min-height:52px;line-height:1"></div></div>
  ${mode==='sr'?`<div class="row"><button class="big" id="mic">🎤 Bé nói</button><button class="big white" id="model">💡 Nghe mẫu</button></div>`:mode==='rec'?`<div class="row" id="rrow"><button class="big" id="rec">🎙️ Bé nói</button><button class="big white" id="model">💡 Nghe mẫu</button></div><div class="row" id="judge" style="display:none"><button class="big teal" id="jy">✅ Bé nói đúng</button><button class="big white" id="jn">🔁 Chưa đúng</button></div>`:`<div class="row">${opts.map((x,i)=>`<button class="big ${i?'sun':'teal'}" data-k="${esc(x.id)}">🔊 ${i?'B':'A'}</button>`).join('')}</div><div class="row">${opts.map((x,i)=>`<button class="big white" data-c="${esc(x.id)}">Chọn ${i?'B':'A'}</button>`).join('')}</div>`}</div>`;
  const ask=()=>Voice.say('What’s this?');$('.speak',el).onclick=ask;ask();
- const win=async first=>{Sfx.ok();toast('🎉 '+PRAISE[rnd(PRAISE.length)]);await Voice.say(`Yes! ${art(w)}${w.en}!`);res({ok:first,wid:w.id})};
- if($('#model',el))$('#model',el).onclick=()=>{heard=true;Voice.say(w.en)};
+ const win=async first=>{Sfx.ok();await fb('ok');await sleep(300);await Voice.say(`It’s ${art(w)}${w.en}!`);res({ok:first,wid:w.id})};
+ if($('#model',el))$('#model',el).onclick=()=>{heard=true;Voice.seq([{t:w.en,o:{rate:.55}},900,{t:w.en,o:{rate:.55}}])};
  if(mode==='sr'){const mic=$('#mic',el),hd=$('#heard',el);
-  mic.onclick=()=>{mic.textContent='👂 Kiwi đang nghe…';const ok=Mic.listen(async(t,err)=>{mic.textContent='🎤 Bé nói';if(err){hd.textContent='Chưa bật được micro — chạm "Nghe mẫu" và nhắc lại nhé';return}
-   if(!t){hd.textContent='Kiwi chưa nghe rõ, bé nói lại nhé!';return}
-   tries++;hd.textContent='Kiwi nghe: "'+t.split(' | ')[0]+'"';
-   if(saidOk(w.id,t,w)){record(w.id,'say',true,{first:tries===1&&!heard,hint:heard});win(tries===1&&!heard)}
-   else{if(tries===1)record(w.id,'say',false);if(tries>=2||o.once){toast('👏 Bé đã cố gắng!');await Voice.say(`It’s ${art(w)}${w.en}. Good try!`);res({ok:false,wid:w.id})}else{toast('🤗 Gần đúng rồi!');await Voice.say(`Listen: ${w.en}. Try again!`)}}},p=>{hd.textContent='… '+p},{id:w.id,en:w.en});
-   if(!ok)hd.textContent='Thiết bị này chưa hỗ trợ nhận giọng nói'}}
+  mic.onclick=()=>{Voice.stop();mic.textContent='👂 Kiwi đang nghe…';hd.textContent='👂';const ok=Mic.listen(async(t,err)=>{mic.textContent='🎤 Bé nói';hd.textContent='';if(err){await fb('unclear');return}
+   if(!t){await fb('unclear');return}
+   tries++;const sc=saidScore(w.id,t,w);
+   if(sc>=.6){hd.textContent='🌟';record(w.id,'say',true,{first:tries===1&&!heard,hint:heard});win(tries===1&&!heard)}
+   else{if(tries===1)record(w.id,'say',false);if(tries>=2||o.once){hd.textContent='💛';await fb('end');await sleep(300);await Voice.say(`It’s ${art(w)}${w.en}.`,{rate:.6});res({ok:false,wid:w.id})}
+    else{hd.textContent=sc>=.35?'👍':'🔁';await fb(sc>=.35?'near':'retry');await sleep(300);await Voice.say(w.en,{rate:.55})}}},()=>{},{id:w.id,en:w.en});
+   if(!ok)hd.textContent='🙈'}}
  else if(mode==='rec'){const rb=$('#rec',el),hd=$('#heard',el);
-  rb.onclick=async()=>{const bl=await Mic.recordOnly(rb,{id:w.id,en:w.en});if(!bl)return;W(w.id).stry++;hd.textContent='Phụ huynh nghe rồi chấm giúp bé nhé';$('#judge',el).style.display='flex'};
-  $('#jy',el).onclick=()=>{tries++;const s=W(w.id);s.spoke++;record(w.id,'say',true,{first:tries===1&&!heard,hint:heard});win(tries===1&&!heard)};
-  $('#jn',el).onclick=async()=>{tries++;if(tries===1)record(w.id,'say',false);$('#judge',el).style.display='none';if(tries>=2||o.once){await Voice.say(`It’s ${art(w)}${w.en}. Good try!`);return res({ok:false,wid:w.id})}toast('🤗 Nghe mẫu rồi nói lại nhé!');await Voice.say(`Listen: ${w.en}. Try again!`)}}
+  rb.onclick=async()=>{const bl=await Mic.recordOnly(rb,{id:w.id,en:w.en});if(!bl)return;W(w.id).stry++;$('#judge',el).style.display='flex'};
+  $('#jy',el).onclick=()=>{tries++;const s=W(w.id);s.spoke++;hd.textContent='🌟';record(w.id,'say',true,{first:tries===1&&!heard,hint:heard});win(tries===1&&!heard)};
+  $('#jn',el).onclick=async()=>{tries++;if(tries===1)record(w.id,'say',false);$('#judge',el).style.display='none';if(tries>=2||o.once){await fb('end');await sleep(300);await Voice.say(`It’s ${art(w)}${w.en}.`,{rate:.6});return res({ok:false,wid:w.id})}hd.textContent='🔁';await fb('retry');await sleep(300);await Voice.say(w.en,{rate:.55})}}
  else{$$('[data-k]',el).forEach(b=>b.onclick=()=>Voice.say(opts.find(x=>x.id===b.dataset.k).en));
-  $$('[data-c]',el).forEach(b=>b.onclick=async()=>{tries++;if(b.dataset.c===w.id){record(w.id,'whats',true,{first:tries===1});win(tries===1)}else{Sfx.no();if(tries===1)record(w.id,'whats',false,{chosen:b.dataset.c});toast('🤗 Nghe lại nhé!');if(o.once)return res({ok:false,wid:w.id})}})}
+  $$('[data-c]',el).forEach(b=>b.onclick=async()=>{tries++;if(b.dataset.c===w.id){record(w.id,'whats',true,{first:tries===1});win(tries===1)}else{Sfx.no();if(tries===1)record(w.id,'whats',false,{chosen:b.dataset.c});await fb('retry');if(o.once)return res({ok:false,wid:w.id})}})}
 })}
 function rColor(items,colors){return el=>new Promise(res=>{
  const target=items[rnd(items.length)],col=colors[rnd(colors.length)];let sel=null,tries=0;el.dataset.ans=target.id+'|'+col.id;
@@ -668,25 +683,29 @@ function rColor(items,colors){return el=>new Promise(res=>{
   if(ok){Sfx.ok();record(col.id,'color',true,{first:tries===1});record(target.id,'color',true,{first:tries===1});await Voice.say(`Yes! A ${col.en} ${target.en}!`);res({ok:tries===1})}
   else{Sfx.no();if(tries===1){record(col.id,'color',false,{chosen:sel.id});record(target.id,'color',b.dataset.k===target.id,{chosen:b.dataset.k})}setTimeout(()=>{b.style.background='';b.style.filter='grayscale(1)'},700);toast('🤗 Thử lại nhé!');say()}});
 })}
+// chấm phần nói: trả lời bằng giọng (không dùng chữ) — rất tốt / gần đúng / làm lại
+async function judgeSpeech(w,text,id){if(!text){await fb('unclear');return 'unclear'}const sc=saidScore(id,text,w);
+ if(sc>=.6){Sfx.ok();await fb('ok');return 'ok'}if(sc>=.35){await fb('near');await sleep(300);await Voice.say(w.en,{rate:.55});return 'near'}
+ await fb('retry');await sleep(300);await Voice.say(w.en,{rate:.55});return 'no'}
 function rFlash(w){return el=>new Promise(res=>{
- const mode=Mic.mode;
- el.innerHTML=`<div class="act"><div class="flash"><div class="pic">${pic(w.pic)}</div><div class="w">${esc(w.en)}</div>${w.ipa?`<div class="ipa">${esc(w.ipa)} · dành cho phụ huynh</div>`:''}${S.settings.showVi?`<div class="vi">${esc(w.vi)}</div>`:''}${w.ex?`<div class="ex">“${esc(w.ex)}”</div>`:''}<div id="heard" class="muted" style="font-weight:800;min-height:22px"></div></div>
- <div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big" id="mic">${mode==='sr'?'🎤 Bé nhắc lại':mode==='rec'?'🎙️ Bé nói & nghe lại':'👏 Bé đã nói'}</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
- const play=async()=>{await Voice.say(w.en);await sleep(250);if(w.snd){await Voice.say(w.snd)}else if(w.ex){await Voice.say(w.ex)}};
- $('#again',el).onclick=()=>{play()};play();W(w.id);if(!S.words[w.id].first){S.words[w.id].first=Date.now();save()}
- const hd=$('#heard',el),b=$('#mic',el);
+ const mode=Mic.mode;Voice._el=el;
+ el.innerHTML=`<div class="act"><div class="flash"><div class="pic">${pic(w.pic)}</div><div class="w">${esc(w.en)}</div>${w.ipa?`<div class="ipa">${esc(w.ipa)} · dành cho phụ huynh</div>`:''}${S.settings.showVi?`<div class="vi">${esc(w.vi)}</div>`:''}${w.ex?`<div class="ex">“${esc(w.ex)}”</div>`:''}<div id="heard" style="font-size:44px;min-height:52px;line-height:1"></div></div>
+ <div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big white" id="slow">🐢 Đọc chậm</button><button class="big" id="mic">${mode==='sr'?'🎤 Bé nhắc lại':mode==='rec'?'🎙️ Bé nói & nghe lại':'👏 Bé đã nói'}</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
+ const play=()=>Voice.seq([{t:w.en},1100,{t:w.en,o:{rate:.6}},1300].concat(w.snd?[{t:w.snd}]:w.ex?[{t:w.ex}]:[]));
+ $('#again',el).onclick=()=>{play()};$('#slow',el).onclick=()=>Voice.seq([{t:w.en,o:{rate:.5}},900,{t:w.en,o:{rate:.5}}]);play();W(w.id);if(!S.words[w.id].first){S.words[w.id].first=Date.now();save()}
+ const hd=$('#heard',el),b=$('#mic',el);const lab=b.textContent;
  b.onclick=async()=>{
-  if(mode==='sr'){b.textContent='👂 Đang nghe…';Mic.listen(t=>{b.textContent='🎤 Bé nhắc lại';if(!t){hd.textContent='Kiwi chưa nghe rõ, thử lại nhé';return}hd.textContent='Kiwi nghe: "'+t.split(' | ')[0]+'"';if(saidOk(w.id,t,w)){Sfx.ok();toast('🎉 '+PRAISE[rnd(PRAISE.length)]);record(w.id,'say',true,{hint:true})}else{toast('🤗 Gần đúng rồi!');Voice.say(w.en)}},p=>hd.textContent='… '+p,{id:w.id,en:w.en})}
-  else if(mode==='rec'){const bl=await Mic.recordOnly(b,{id:w.id,en:w.en});if(bl){W(w.id).stry++;save();Sfx.ok();toast('👏 Bé nói hay quá!');hd.textContent='Đã lưu giọng bé — phụ huynh nghe lại trong khu 🔒'}}
-  else{Sfx.ok();toast('👏 Giỏi lắm!');W(w.id).stry++;save();b.textContent='✓ Giỏi lắm!';setTimeout(()=>{if(document.body.contains(b))b.textContent='👏 Bé đã nói'},1500)}};
- $('#nx',el).onclick=()=>{Sfx.tap();res({skip:true})};
+  if(mode==='sr'){Voice.stop();b.textContent='👂 Đang nghe…';hd.textContent='👂';Mic.listen(async t=>{b.textContent=lab;hd.textContent='';const r=await judgeSpeech(w,t,w.id);hd.textContent=r==='ok'?'🌟':r==='near'?'👍':'🔁';if(r==='ok')record(w.id,'say',true,{hint:true})},()=>{},{id:w.id,en:w.en})}
+  else if(mode==='rec'){const bl=await Mic.recordOnly(b,{id:w.id,en:w.en});if(bl){W(w.id).stry++;save();Sfx.ok();hd.textContent='🌟';await fb('ok')}}
+  else{Sfx.ok();W(w.id).stry++;save();hd.textContent='🌟';await fb('ok')}};
+ $('#nx',el).onclick=()=>{Sfx.tap();Voice.stop();res({skip:true})};
 })}
 function rSentFlash(s){return el=>new Promise(res=>{
  el.innerHTML=`<div class="act"><div class="flash"><div class="pic">${pic(s.pic)}</div><div class="w" style="font-size:34px;text-align:center">${esc(s.en)}</div>${S.settings.showVi?`<div class="vi">${esc(s.vi)}</div>`:''}</div><div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
  const play=()=>Voice.say(s.en);$('#again',el).onclick=play;play();$('#nx',el).onclick=()=>res({skip:true})})}
 function rPhonIntro(p){return el=>new Promise(res=>{
  el.innerHTML=`<div class="act"><div class="flash"><div style="font-size:120px;line-height:1">${pic('L:'+p[0])}</div><div style="font-size:90px">${pic(p[3])}</div><div class="w">${esc(p[1])}</div>${S.settings.showVi?`<div class="vi">${esc(p[2])}</div>`:''}</div><div class="row"><button class="big sun" id="again">🔊 Nghe lại</button><button class="big teal" id="nx">Tiếp ➜</button></div></div>`;
- const play=()=>Voice.say(`${p[0]}. ${p[0]}. ${p[1]}!`);$('#again',el).onclick=play;play();$('#nx',el).onclick=()=>res({skip:true})})}
+ Voice._el=el;const play=()=>Voice.seq(phonSeq(p[0],p[1]));$('#again',el).onclick=play;play();$('#nx',el).onclick=()=>res({skip:true})})}
 function rStory(u){return el=>new Promise(res=>{
  let vi=S.settings.showVi,playing=false;
  el.innerHTML=`<div class="act"><div class="stage"><div class="actor" id="ak" style="left:2%">${KIWI(150)}</div><div class="prop" id="prop">🎬</div><div class="actor" id="am" style="right:2%"><div style="font-size:120px;line-height:1">👧</div><b class="kid">Mia</b></div></div><div class="sub" id="sub">Bấm ▶ để xem truyện</div><div class="row"><button class="big teal" id="pl">▶ Xem truyện</button><button class="big white" id="vt">Nghĩa tiếng Việt: ${vi?'Bật':'Tắt'}</button><button class="big" id="nx" disabled>Trả lời câu hỏi ➜</button></div></div>`;
@@ -872,13 +891,13 @@ const Parent={tab:'overview',open(t){this.tab=t||this.tab;this.render()},
    return `<tr><td>Tuần ${a}${wpu>1?'–'+(a+wpu-1):''}<div class="muted">${wsd.toLocaleDateString('vi-VN')}</div></td><td><b>${esc(u.custom?'★':'Unit '+u.n)} · ${esc(u.title)}</b><div class="muted">${esc(u.vi||'')}${u.p?' · tr.'+u.p:''}</div></td><td>${stepsFor(u).filter(s=>s.pg).map(s=>`${taught(u,s.k)?'📘':''}${U(u.id).done[s.k]?'✅':'▫️'} ${esc(s.L)} ${esc(s.en)} · tr.${s.pg}`).join('<br>')}${g?`<br>🎲 Game ${g.n} · tr.${g.pg} ${U(g.id).done.game?'✅':''}`:''}</td><td>${Math.round(100*unitProgress(u))}% từ vững${U(u.id).best.check!=null?' · Thử thách '+Math.round(100*U(u.id).best.check)+'%':''}</td></tr>`}).join('')}</tbody></table></div></div>`},
  bind_plan(){$('#wpu').onchange=e=>{S.settings.weeksPerUnit=+e.target.value;if(!S.settings.start)S.settings.start=Date.now();save();this.render()}},
  settings(){const s=S.settings;
-  return `<div class="grid"><div class="box"><h3>Thông tin & thời lượng</h3><label class="field">Tên bé (Kiwi sẽ gọi tên)<input id="nm" value="${esc(s.name)}" maxlength="20"></label><label class="field">Thời lượng học mỗi ngày<select id="dm">${[10,15,20,30].map(n=>`<option ${n===s.dailyMin?'selected':''} value="${n}">${n} phút</option>`).join('')}</select></label><label class="field">Tốc độ đọc tiếng Anh<select id="rt">${[[.7,'Rất chậm'],[.8,'Chậm'],[.85,'Vừa (khuyên dùng)'],[1,'Bình thường']].map(([v,n])=>`<option value="${v}" ${v===s.rate?'selected':''}>${n}</option>`).join('')}</select></label><label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="vi" ${s.showVi?'checked':''}> Hiện nghĩa tiếng Việt cho bé</label><label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ua" ${s.unlockAll?'checked':''}> Mở khoá tất cả chủ đề</label><button class="btn" id="sv">Lưu cài đặt</button></div>
-  <div class="box"><h3>Mã PIN phụ huynh</h3><label class="field">PIN mới (4 số)<input id="pn" inputmode="numeric" maxlength="4" pattern="[0-9]*"></label><button class="btn" id="spn">Đổi PIN</button><h3 style="margin-top:18px">Thử giọng đọc</h3><label class="field">Gõ từ/câu tiếng Anh<input id="tt" value="Hello! I like milk."></label><button class="btn ghost" id="tts">🔊 Đọc thử</button><p class="muted">${Voice.tts?'Đang dùng giọng đọc của Claude.':('speechSynthesis' in window)?'Đang dùng giọng đọc của trình duyệt/thiết bị.':'Thiết bị chưa có giọng đọc.'}</p></div>
+  return `<div class="grid"><div class="box"><h3>Thông tin & thời lượng</h3><label class="field">Tên/biệt danh của bé (dùng trong lời khen: “Rất tốt, …!”)<input id="nm" value="${esc(s.name)}" maxlength="20"></label><label class="field">Thời lượng học mỗi ngày<select id="dm">${[10,15,20,30].map(n=>`<option ${n===s.dailyMin?'selected':''} value="${n}">${n} phút</option>`).join('')}</select></label><label class="field">Tốc độ đọc tiếng Anh<select id="rt">${[[.55,'Rất chậm'],[.7,'Chậm (khuyên dùng cho bé 5 tuổi)'],[.8,'Vừa'],[.95,'Bình thường']].map(([v,n])=>`<option value="${v}" ${v===s.rate?'selected':''}>${n}</option>`).join('')}</select></label><label class="field">Lời khen / nhắc bằng giọng nói<select id="fl"><option value="vi" ${s.fbLang!=='en'?'selected':''}>Tiếng Việt (“Rất tốt…”, “Gần đúng rồi…”, “Làm lại nha…”)</option><option value="en" ${s.fbLang==='en'?'selected':''}>Tiếng Anh (“Very good…”, “Almost…”, “Try again…”)</option></select></label><label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="vi" ${s.showVi?'checked':''}> Hiện nghĩa tiếng Việt cho bé</label><label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ua" ${s.unlockAll?'checked':''}> Mở khoá tất cả chủ đề</label><button class="btn" id="sv">Lưu cài đặt</button></div>
+  <div class="box"><h3>Mã PIN phụ huynh</h3><label class="field">PIN mới (4 số)<input id="pn" inputmode="numeric" maxlength="4" pattern="[0-9]*"></label><button class="btn" id="spn">Đổi PIN</button><h3 style="margin-top:18px">Thử giọng đọc</h3><label class="field">Gõ từ/câu tiếng Anh<input id="tt" value="Hello! I like milk."></label><button class="btn ghost" id="tts">🔊 Đọc thử</button> <button class="btn ghost" id="tfb">🗣️ Nghe thử lời khen</button><p class="muted">${Voice.tts?'Đang dùng giọng đọc của Claude.':('speechSynthesis' in window)?'Đang dùng giọng đọc của trình duyệt/thiết bị.':'Thiết bị chưa có giọng đọc.'}</p></div>
   <div class="box"><h3>Dữ liệu</h3><p class="muted">Dữ liệu được tách 3 lớp: (1) tài liệu gốc, (2) bài học đã tạo, (3) kết quả học. Không có hình ảnh, giọng nói hay thông tin của bé được công khai; dữ liệu nằm trong vùng riêng của tài khoản phụ huynh.</p><button class="btn ghost" id="ex">⬇️ Sao lưu dữ liệu (file JSON)</button> <label class="btn ghost" style="margin-top:8px">📥 Nhập file sao lưu<input type="file" id="im" accept=".json,application/json" hidden></label><p class="muted">Dùng để chuyển tiến độ giữa bản trong Claude và bản app điện thoại, hoặc sang máy khác.</p><button class="btn red" id="rs" style="margin-top:8px">Xoá kết quả học</button></div></div>`},
  bind_settings(){const s=S.settings;
-  $('#sv').onclick=()=>{s.name=$('#nm').value.trim().slice(0,20);s.dailyMin=+$('#dm').value;s.rate=+$('#rt').value;s.showVi=$('#vi').checked;s.unlockAll=$('#ua').checked;save();toast('Đã lưu')};
+  $('#sv').onclick=()=>{s.name=$('#nm').value.trim().slice(0,20);s.dailyMin=+$('#dm').value;s.rate=+$('#rt').value;s.showVi=$('#vi').checked;s.fbLang=$('#fl').value;s.unlockAll=$('#ua').checked;save();toast('Đã lưu')};
   $('#spn').onclick=()=>{const p=$('#pn').value;if(!/^\d{4}$/.test(p))return toast('PIN gồm 4 chữ số');s.pin=p;s.pinSet=true;save();toast('Đã đổi PIN')};
-  $('#tts').onclick=()=>Voice.say($('#tt').value,{force:true});
+  $('#tts').onclick=()=>Voice.say($('#tt').value,{force:true});$('#tfb').onclick=async()=>{s.name=$('#nm').value.trim();s.fbLang=$('#fl').value;await fb('ok');await sleep(400);await fb('near');await sleep(400);await fb('retry')};
   $('#ex').onclick=async()=>{if(!(await saveFile(`little-english-world-${today()}.json`,JSON.stringify(S),'application/json')))toast('Thiết bị chưa hỗ trợ tải file',1600)};
   $('#im').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j||!j.settings||!j.words)throw 0;confirmDlg('Thay toàn bộ dữ liệu hiện tại bằng file sao lưu này?',()=>{S=Object.assign(DEF(),j);save(true);toast('Đã nhập dữ liệu');this.render()})}catch(x){toast('File sao lưu không hợp lệ',2000)}};
   $('#rs').onclick=()=>confirmDlg('Xoá toàn bộ kết quả học (sao, từ đã học, bài kiểm tra)? Tài liệu và bài học đã tạo được giữ lại. Không thể hoàn tác.',()=>{const keep={settings:S.settings,customUnits:S.customUnits,sources:S.sources,flags:S.flags};S=Object.assign(DEF(),keep);save(true);this.render();toast('Đã xoá kết quả học')})},
